@@ -173,6 +173,11 @@ Future<Map<String, Object?>> buildDiagnosticSummary(
             'snapshot_ms',
             'prepare_ms',
             'upload_ms',
+            'checkpoint_lookup_ms',
+            'checkpoint_decode_ms',
+            'delta_compare_ms',
+            'payload_encode_ms',
+            'delta_lookup_ms',
           ])
             if (transfer.containsKey(k)) k: transfer[k],
         },

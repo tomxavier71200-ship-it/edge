@@ -85,6 +85,7 @@ void rememberCloudCopy(CloudTransferResult copy) {
   Prefs.setString(kCloudTransferMetricsKey, jsonEncode({
     'mode': copy.mode, 'bytes': copy.bytes, 'snapshot_ms': copy.snapshotMs,
     'prepare_ms': copy.prepareMs, 'upload_ms': copy.uploadMs,
+    ...copy.prepareStepsMs,
   }));
 }
 
@@ -594,7 +595,8 @@ class CloudSync extends ChangeNotifier {
       FileLog.write(
         '[cloud] backup mode=${sent.mode} bytes=${sent.bytes} '
         'snapshot_ms=${sent.snapshotMs} prepare_ms=${sent.prepareMs} '
-        'upload_ms=${sent.uploadMs}',
+        'upload_ms=${sent.uploadMs} '
+        '${sent.prepareStepsMs.entries.map((entry) => '${entry.key}=${entry.value}').join(' ')}',
       ),
     );
     try {

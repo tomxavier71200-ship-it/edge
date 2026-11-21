@@ -17,6 +17,7 @@ class CloudTransferResult {
   final String revision, mode;
   final int bytes, days;
   final int snapshotMs, prepareMs, uploadMs;
+  final Map<String, int> prepareStepsMs;
   const CloudTransferResult(
     this.remote,
     this.revision,
@@ -26,6 +27,7 @@ class CloudTransferResult {
     this.snapshotMs = 0,
     this.prepareMs = 0,
     this.uploadMs = 0,
+    this.prepareStepsMs = const {},
   });
 }
 
@@ -156,6 +158,14 @@ class CloudTransfer {
     try {
       exported = File(await snapshot());
       final snapshotMs = timing.elapsedMilliseconds;
+      final prepareStepsMs = <String, int>{};
+      var stepStart = snapshotMs;
+      void finishStep(String key) {
+        final end = timing.elapsedMilliseconds;
+        prepareStepsMs[key] = end - stepStart;
+        stepStart = end;
+      }
+
       final remote = await api.find(kDriveFileName, parent: folder);
       final info = remote == null ? null : await _cacheInfo(remote);
       final saved = DateTime.tryParse('${info?['saved']}');
@@ -168,14 +178,23 @@ class CloudTransfer {
           age.isNegative ||
           age >= kCloudCheckpointAge;
       final delta = File('${work.path}/delta.db');
+      finishStep('checkpoint_lookup_ms');
       if (!full) {
         final base = File('${work.path}/base.db');
         try {
-          await _decode(_cached, base);
-          full = !await createCloudDelta(base, exported, delta);
-          // A near-full patch is a poor checkpoint: don't add transfer overhead.
-          if (!full && await delta.length() >= await exported.length() * .6) {
-            full = true;
+          try {
+            await _decode(_cached, base);
+          } finally {
+            finishStep('checkpoint_decode_ms');
+          }
+          try {
+            full = !await createCloudDelta(base, exported, delta);
+            // A near-full patch is a poor checkpoint: don't add transfer overhead.
+            if (!full && await delta.length() >= await exported.length() * .6) {
+              full = true;
+            }
+          } finally {
+            finishStep('delta_compare_ms');
           }
         } on BackupFormatException {
           full = true; // Changed passphrase or a damaged local cache.
@@ -185,8 +204,10 @@ class CloudTransfer {
       }
       final enc = File('${work.path}/upload.kbak');
       await _encode(full ? exported : delta, enc);
+      finishStep('payload_encode_ms');
       final name = full ? kDriveFileName : kDriveDeltaName;
       final prior = full ? remote : await api.find(name, parent: folder);
+      if (!full) finishStep('delta_lookup_ms');
       final uploadStart = timing.elapsedMilliseconds;
       final uploaded = await api.upload(
         enc,
@@ -208,6 +229,7 @@ class CloudTransfer {
         snapshotMs: snapshotMs,
         prepareMs: uploadStart - snapshotMs,
         uploadMs: uploadMs,
+        prepareStepsMs: Map.unmodifiable(prepareStepsMs),
       );
     } finally {
       if (exported != null && await exported.exists()) await exported.delete();

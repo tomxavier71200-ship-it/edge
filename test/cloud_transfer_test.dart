@@ -129,10 +129,25 @@ void main() {
       final sender = transfer('sender');
       final full = await sender.send('folder');
       expect(full.mode, 'full');
+      expect(full.prepareStepsMs.keys, [
+        'checkpoint_lookup_ms',
+        'payload_encode_ms',
+      ]);
       final original = List<int>.from(drive.files[kDriveFileName]!.bytes);
       await edit('UPDATE entries SET edited=1 WHERE id=1');
       final first = await sender.send('folder');
       expect(first.mode, 'delta');
+      expect(first.prepareStepsMs.keys, [
+        'checkpoint_lookup_ms',
+        'checkpoint_decode_ms',
+        'delta_compare_ms',
+        'payload_encode_ms',
+        'delta_lookup_ms',
+      ]);
+      expect(
+        first.prepareStepsMs.values.fold(0, (a, b) => a + b),
+        lessThanOrEqualTo(first.prepareMs),
+      );
       await edit('DELETE FROM entries WHERE id=2');
       final latest = await sender.send('folder');
       expect(latest.mode, 'delta');

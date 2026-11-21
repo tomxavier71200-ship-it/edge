@@ -185,6 +185,10 @@ void main() {
           'app_version': '0.10.85',
           'build_number': '85',
           'algorithm_version': 126,
+          'last_cloud_transfer': {
+            'delta_compare_ms': 12,
+            'access_token': 'SECRET-TOKEN',
+          },
           'passphrase': 'SECRET-PASS',
           'access_token': 'SECRET-TOKEN',
           'email': 'PRIVATE-EMAIL',
@@ -208,6 +212,9 @@ void main() {
       addTearDown(() => sharing.removeListener(listener));
       await enable();
       expect(await publish(allowed: () => port.hashCode != 0), isTrue);
+      expect(drive.index['metadata']['last_cloud_transfer'], {
+        'delta_compare_ms': 12,
+      });
     },
   );
 
@@ -221,6 +228,7 @@ void main() {
         snapshotMs: 10,
         prepareMs: 20,
         uploadMs: 30,
+        prepareStepsMs: const {'delta_compare_ms': 12},
       ),
     );
     final metrics = jsonDecode(Prefs.getString(kCloudTransferMetricsKey, ''));
@@ -230,6 +238,7 @@ void main() {
       'snapshot_ms': 10,
       'prepare_ms': 20,
       'upload_ms': 30,
+      'delta_compare_ms': 12,
     });
   });
 
