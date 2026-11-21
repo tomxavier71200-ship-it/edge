@@ -1923,7 +1923,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // 126 -> 127: compare median HR on both sides of an observed overnight
 // continuation (analytics 41f8d61), avoiding rejection from transient pulse
 // elevations against a median baseline. Existing signal/awake guards remain.
-const int kAlgoVersion = 127;
+// 127 -> 128: retry a walked-through low-HR sleep candidate within its
+// observed wrist-stillness window, with the same minimum duration and step veto.
+const int kAlgoVersion = 128;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.

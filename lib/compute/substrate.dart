@@ -32,6 +32,7 @@ const double kMinAccelCoverageForVanHees = 0.5;
 /// Most steps per hour a detected sleep window may contain (either detector).
 /// Turning over in bed registers a few; an hour at work registers hundreds.
 const double kFallbackMaxStepsPerHour = 60;
+const int _minHrSleepWindowSec = 2 * 3600;
 
 /// Physiological bound on a 1 Hz heart rate (bpm), inclusive.
 ///
@@ -1299,26 +1300,27 @@ List<PhysioDay> calendarDays(
           // Propose the longest sustained nocturnal HR dip, then STAGE it via the
           // forced-window path. Marked low-confidence for a "is this right?" prompt.
           final tsSlice = [for (var i = loS; i < hiS; i++) sub.tsSec[i]];
-          final cand =
-              ana.hrLedSleepWindow(hrSlice, tsSlice, hrBaseline: hrBaseline);
-          // WALKING IS NOT SLEEP (see [_walkedThrough]): the HR-led guess
-          // only asks "was HR low for 2 h", and a calm desk morning after a
-          // night the band never recorded passes that.
-          final walked = cand != null &&
-              _walkedThrough(sub, cand.onsetSec, cand.offsetSec);
-          if (cand != null && !walked) {
-            final s2 = ana.segmentSleep(
-              accelSlice,
-              hrSlice,
-              hrBaseline: hrBaseline,
-              rrMs: rrMsSeg,
-              rrTsMs: rrTsSeg,
-              forcedWindow:
-                  (onsetSec: cand.onsetSec, offsetSec: cand.offsetSec),
-            );
-            if (s2.present) {
-              s = s2;
-              src = 'auto_fallback';
+          final cand = ana.hrLedSleepWindow(
+            hrSlice,
+            tsSlice,
+            hrBaseline: hrBaseline,
+            minDurationSec: _minHrSleepWindowSec,
+          );
+          if (cand != null) {
+            final window = _checkedHrSleepWindow(sub, loS, accelSlice, cand);
+            if (window != null) {
+              final s2 = ana.segmentSleep(
+                accelSlice,
+                hrSlice,
+                hrBaseline: hrBaseline,
+                rrMs: rrMsSeg,
+                rrTsMs: rrTsSeg,
+                forcedWindow: window,
+              );
+              if (s2.present) {
+                s = s2;
+                src = 'auto_fallback';
+              }
             }
           }
         }
@@ -1389,6 +1391,45 @@ bool _walkedThrough(Substrate sub, int onsetSec, int offsetSec) {
   );
   return steps != null &&
       steps > kFallbackMaxStepsPerHour * (offsetSec - onsetSec) / 3600;
+}
+
+/// A broad low-HR run can include walking before or after the actual rest.
+/// Only retry a walked-through window where wrist stillness supports a
+/// shorter window. Reapply the same pedometer guard to that window.
+({int onsetSec, int offsetSec})? _checkedHrSleepWindow(
+  Substrate sub,
+  int searchStartIndex,
+  List<ana.AccelSample> accel,
+  ana.HrLedWindow candidate,
+) {
+  final onset = candidate.onsetSec;
+  final offset = candidate.offsetSec;
+  if (!_walkedThrough(sub, onset, offset)) {
+    return (onsetSec: onset, offsetSec: offset);
+  }
+  final lo = _lowerBound(sub.tsSec, onset);
+  final hi = _lowerBound(sub.tsSec, offset);
+  if (sub.accelPresentFraction(lo, hi) < kMinAccelCoverageForVanHees) {
+    return null;
+  }
+  final wrist = accel.sublist(lo - searchStartIndex, hi - searchStartIndex);
+  final still = ana.vanHeesSleepWindow(wrist).value;
+  if (still == null || still.onsetMs == null || still.offsetMs == null) {
+    return null;
+  }
+  final start = still.onsetMs! ~/ 1000;
+  final end = still.offsetMs! ~/ 1000;
+  final seconds = end - start;
+  if (seconds < _minHrSleepWindowSec) return null;
+  var observedStill = 0;
+  for (var i = still.onsetIdx; i < still.offsetIdx; i++) {
+    if (wrist[i].valid && still.immobile[i]) observedStill++;
+  }
+  if (observedStill < seconds * kMinAccelCoverageForVanHees ||
+      _walkedThrough(sub, start, end)) {
+    return null;
+  }
+  return (onsetSec: start, offsetSec: end);
 }
 
 /// The LOCAL UTC offset in effect AT [epochSec] — not the offset in effect now.
