@@ -1925,7 +1925,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // elevations against a median baseline. Existing signal/awake guards remain.
 // 127 -> 128: retry a walked-through low-HR sleep candidate within its
 // observed wrist-stillness window, with the same minimum duration and step veto.
-const int kAlgoVersion = 128;
+// 128 -> 129: allow one low-step minute in a confirmed walking tail when
+// wrist motion continues throughout, keeping the existing riding length floor.
+const int kAlgoVersion = 129;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -8862,14 +8864,27 @@ class DerivationEngine {
     final hrSum = List<int>.filled(minutes, 0);
     final hrCount = List<int>.filled(minutes, 0);
     final invalid = List<bool>.filled(minutes, false);
+    final motionSum = List<double>.filled(minutes, 0);
+    final motionCount = List<int>.filled(minutes, 0);
     int? prevCounter, prevTs;
     var prevMinute = -1;
     for (var i = 0; i < s.length; i++) {
       final t = s.tsSec[i];
       if (t < b.startSec || t >= b.endSec) continue;
+      final m = (t - b.startSec) ~/ 60;
+      if (i > 0 &&
+          s.tsSec[i - 1] >= b.startSec &&
+          t - s.tsSec[i - 1] <= 2 &&
+          s.accelPresentAt(i - 1) &&
+          s.accelPresentAt(i)) {
+        final dx = s.ax[i] - s.ax[i - 1];
+        final dy = s.ay[i] - s.ay[i - 1];
+        final dz = s.az[i] - s.az[i - 1];
+        motionSum[m] += math.sqrt(dx * dx + dy * dy + dz * dz);
+        motionCount[m]++;
+      }
       final c = s.stepCounterAt(i);
       if (c == null) continue;
-      final m = (t - b.startSec) ~/ 60;
       if (s.hr[i] > 0) {
         hrSum[m] += s.hr[i];
         hrCount[m]++;
@@ -8897,6 +8912,10 @@ class DerivationEngine {
     final trainingFloor = b.avgBpm * 0.9;
     return trimGaitEdges(
       spm,
+      motion: <double?>[
+        for (var m = 0; m < minutes; m++)
+          motionCount[m] < 30 ? null : motionSum[m] / motionCount[m],
+      ],
       training: <bool?>[
         for (var m = 0; m < minutes; m++)
           hrCount[m] == 0 ? null : (hrSum[m] / hrCount[m]) >= trainingFloor,

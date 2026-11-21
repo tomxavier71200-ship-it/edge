@@ -6,6 +6,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/bout_trim.dart';
 
 void main() {
+  test('a walking tail can contain one low-step minute with wrist motion', () {
+    final steps = [
+      ...List<int>.filled(14, 4),
+      65, 100, 25, 51,
+      ...List<int>.filled(8, 5),
+    ];
+    final motion = [
+      ...List<double>.filled(14, .1),
+      .4, .3, .35, .3,
+      ...List<double>.filled(8, .18),
+    ];
+    expect(trimGaitEdges(steps, motion: motion), (first: 0, end: 14));
+    motion[16] = .07;
+    expect(trimGaitEdges(steps, motion: motion), isNull);
+  });
+
+  test('intermittent walking followed by sustained training stays inside', () {
+    final steps = [
+      ...List<int>.filled(14, 4),
+      65, 100, 25, 51,
+      ...List<int>.filled(12, 5),
+    ];
+    expect(trimGaitEdges(
+      steps,
+      motion: [
+        ...List<double>.filled(14, .1),
+        .4, .3, .35, .3,
+        ...List<double>.filled(12, .1),
+      ],
+      training: List<bool>.filled(steps.length, true),
+    ), isNull);
+  });
+
   test('missing HR during sustained cycling is not recovery', () {
     final cut = trimGaitEdges(
       [...List<int>.filled(18, 0), ...List<int>.filled(3, 75)],

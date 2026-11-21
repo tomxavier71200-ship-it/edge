@@ -139,28 +139,42 @@ const int kEdgeStopMinutes = 3;
   }
   var end = spm.length;
   for (var i = first; i + kGaitRunMin <= spm.length; i++) {
-    if (List.generate(kGaitRunMin, (k) => gait(i + k)).every((g) => g)) {
-      // Walking BETWEEN sets is an interior recovery, not the end. Retain
-      // the bout if a sustained non-gait training block follows it. Use the
-      // existing minimum core duration, rather than inventing another floor.
-      var resumed = 0;
-      var hasLaterCore = false;
-      for (var j = i + kGaitRunMin; j < spm.length; j++) {
-        // Cadence alone cannot distinguish a resumed ride/lifting block from
-        // standing after arrival. Require continued elevated-HR evidence when
-        // the caller has it; without such evidence, do not invent a resumed
-        // training block merely because the step counter became quiet.
-        final trainingMinute = hasTraining && training[j] == true;
-        resumed = !gait(j) && trainingMinute ? resumed + 1 : 0;
-        if (resumed >= kTrimMinMinutes) {
-          hasLaterCore = true;
-          break;
-        }
+    if (!gait(i)) continue;
+    var walkLength = kGaitRunMin;
+    final continuousWalk = List.generate(walkLength, (k) => gait(i + k))
+        .every((g) => g);
+    if (!continuousWalk) {
+      // A walk may have a low-step minute at a crossing or doorway. Require
+      // motion through the whole four-minute stretch to distinguish it from
+      // a brief interruption between riding or training minutes.
+      walkLength++;
+      if (!hasMotion || i + walkLength > spm.length) continue;
+      var walkingMinutes = 0;
+      var movingMinutes = 0;
+      for (var j = i; j < i + walkLength; j++) {
+        if (gait(j)) walkingMinutes++;
+        if ((motion[j] ?? 0) > kCyclingMotionMax) movingMinutes++;
       }
-      if (hasLaterCore) continue;
-      end = i;
-      break;
+      if (walkingMinutes < kGaitRunMin || movingMinutes != walkLength) {
+        continue;
+      }
     }
+    // Walking BETWEEN sets is an interior recovery, not the end. Retain
+    // the bout if a sustained non-gait training block follows it.
+    var resumed = 0;
+    var hasLaterCore = false;
+    for (var j = i + walkLength; j < spm.length; j++) {
+      // A quiet counter after arrival does not establish resumed training.
+      final trainingMinute = hasTraining && training[j] == true;
+      resumed = !gait(j) && trainingMinute ? resumed + 1 : 0;
+      if (resumed >= kTrimMinMinutes) {
+        hasLaterCore = true;
+        break;
+      }
+    }
+    if (hasLaterCore) continue;
+    end = i;
+    break;
   }
   if (end - first < kTrimMinMinutes) return null;
   if (first == 0 && end == spm.length) return null;
