@@ -1927,7 +1927,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // observed wrist-stillness window, with the same minimum duration and step veto.
 // 128 -> 129: allow one low-step minute in a confirmed walking tail when
 // wrist motion continues throughout, keeping the existing riding length floor.
-const int kAlgoVersion = 129;
+// 129 -> 130: exclude awake and unobserved seconds from nocturnal resting HR
+// and from the non-overlapping nightly RMSSD fallback when stages are available.
+const int kAlgoVersion = 130;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.

@@ -3,6 +3,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/night_hrv.dart';
+import 'package:openstrap_edge/compute/onehz_pipeline.dart';
 
 const int _t0 = 1786700000;
 
@@ -22,6 +23,38 @@ const int _t0 = 1786700000;
 }
 
 void main() {
+  Map<String, dynamic> deriveNight(int sleepSec, int wakeSec) {
+    final n = sleepSec + wakeSec;
+    final b = _beats([(sleepSec, 40), (wakeSec, 120)]);
+    return deriveDayBundle(DayBundleInput(
+      date: '2026-08-14',
+      dayTsSec: const [],
+      dayHr: const [],
+      sleepTsSec: List.generate(n, (i) => _t0 + i),
+      sleepHr: List.generate(n, (i) => i < sleepSec ? 62 : 51),
+      sleepRrTsMs: b.ts,
+      sleepRrMs: b.rr,
+      sleepSkinTemp: const [],
+      sleepJson: {'tst_sec': sleepSec, 'in_bed_sec': n},
+      hypnoStages: List.generate(n, (i) => i < sleepSec ? 'light' : 'wake'),
+      sleepOnsetSec: _t0,
+      sleepOffsetSec: _t0 + n,
+      profile: const {},
+    ).toJson());
+  }
+
+  test('nightly HRV fallback excludes awake beats from the headline', () {
+    final result = deriveNight(20 * 60, 40 * 60);
+    final hrv = result['clinical']['rmssd_sleep_session'];
+    expect(hrv['value'], closeTo(40, 1));
+    expect(result['scalars']['rmssd'], closeTo(40, 1));
+  });
+
+  test('nocturnal RHR cannot take its lowest window from awake time', () {
+    final result = deriveNight(40 * 60, 35 * 60);
+    expect(result['scalars']['rhr_nocturnal'], closeTo(62, 0.01));
+  });
+
   test('explicit unobserved and unknown stage labels never count as sleep', () {
     final b = _beats([(7200, 40)]);
     for (final stage in ['unobserved', 'unknown', 'invalid']) {

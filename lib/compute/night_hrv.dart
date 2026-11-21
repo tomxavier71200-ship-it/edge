@@ -17,8 +17,7 @@
 // window's beats — the same RR cleaner and the same jitter refusal the old
 // headline used — so this file adds windowing and weighting, not a new HRV.
 // A window that is mostly wake, unstaged, or refused by the cleaner is left
-// out; too few windows and the whole night abstains (the caller then keeps the
-// previous estimator's answer, which measures the same quantity).
+// out. The caller can then use the non-overlapping mean over sleep-only beats.
 
 import 'package:openstrap_analytics/onehz.dart'
     show Metric, Tier, sleepSessionWindowedRmssd;
@@ -37,6 +36,35 @@ const double kHrvLateWeight = 0.5;
 /// Windows needed for a nightly value: 60 overlapping windows span about
 /// 35 minutes of sleep.
 const int kHrvMinWindows = 60;
+
+bool isStagedAsleep(String? label) =>
+    label == 'light' || label == 'deep' || label == 'rem' || label == 'nrem';
+
+/// Non-overlapping RMSSD for a short or fragmented night. Use the same stage
+/// filter as the overlapping method and preserve timestamps across exclusions.
+Metric<double> sleepOnlySessionRmssd(
+  List<double> rrMs,
+  List<double> rrTsMs, {
+  required int startSec,
+  required int endSec,
+  required List<String> stages,
+}) {
+  final asleepRr = <double>[], asleepTs = <double>[];
+  if (rrMs.length == rrTsMs.length) {
+    for (var i = 0; i < rrMs.length; i++) {
+      final timestamp = rrTsMs[i];
+      if (!timestamp.isFinite) continue;
+      final second = (timestamp / 1000).floor() - startSec;
+      if (second >= 0 && second < stages.length && isStagedAsleep(stages[second])) {
+        asleepRr.add(rrMs[i]);
+        asleepTs.add(timestamp);
+      }
+    }
+  }
+  return sleepSessionWindowedRmssd(
+    asleepRr, asleepTs, startSec: startSec, endSec: endSec,
+  );
+}
 
 /// WHOOP-style nightly RMSSD (ms). [stages] holds one label per second from
 /// [startSec] ('wake', 'light', 'deep', 'rem', 'nrem'); a second past its end
@@ -80,8 +108,6 @@ Metric<double> weightedNightRmssd(
   var sumW = 0.0, sumWv = 0.0;
   var n = 0;
   final span = (endSec - startSec).toDouble();
-  bool sleeping(String? label) =>
-      label == 'light' || label == 'deep' || label == 'rem' || label == 'nrem';
   for (var w = startSec; w + kHrvWindowSec <= endSec; w += kHrvStepSec) {
     var wake = 0, deep = 0, unstaged = 0;
     for (var s = w; s < w + kHrvWindowSec; s++) {
@@ -89,7 +115,7 @@ Metric<double> weightedNightRmssd(
       final lbl = i >= 0 && i < stages.length ? stages[i] : null;
       if (lbl == 'wake') {
         wake++;
-      } else if (!sleeping(lbl)) {
+      } else if (!isStagedAsleep(lbl)) {
         unstaged++;
       } else if (lbl == 'deep') {
         deep++;
@@ -106,7 +132,7 @@ Metric<double> weightedNightRmssd(
     final windowRr = <double>[], windowTs = <double>[];
     for (var j = a; j < b; j++) {
       final second = (ts[j] / 1000).floor() - startSec;
-      if (second >= 0 && second < stages.length && sleeping(stages[second])) {
+      if (second >= 0 && second < stages.length && isStagedAsleep(stages[second])) {
         windowRr.add(rr[j]);
         windowTs.add(ts[j]);
       }

@@ -39,7 +39,7 @@ import 'hr_max.dart'
         kHrFloorBpm,
         smoothedMinHr,
         trainingZones;
-import 'night_hrv.dart' show weightedNightRmssd;
+import 'night_hrv.dart' show isStagedAsleep, sleepOnlySessionRmssd, weightedNightRmssd;
 import 'quiet_level.dart' show personalQuietHrr;
 import 'whoop_calibration.dart'
     show
@@ -509,8 +509,8 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
   // THE HEADLINE is WHOOP's formulation (night_hrv.dart): overlapping 5-min
   // windows, wake removed, deep sleep and later night weighted up. It is only
   // tried on a night the session estimator accepted — same cleaner, and its
-  // night-level jitter refusal still gates — and when it abstains (too few
-  // staged windows) the session mean stands, which measures the same thing.
+  // night-level jitter refusal still gates. If there are too few overlapping
+  // windows, the fallback still excludes awake and unobserved beats.
   final weightedRmssdMetric = sleepSessionRmssdMetric.present
       ? weightedNightRmssd(
           d.sleepRrMs,
@@ -520,9 +520,19 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
           stages: d.hypnoStages,
         )
       : sleepSessionRmssdMetric;
+  final useSleepOnlyMean = !weightedRmssdMetric.present &&
+      sleepSessionRmssdMetric.present && d.hypnoStages.isNotEmpty;
   final headlineRmssdMetric = weightedRmssdMetric.present
       ? weightedRmssdMetric
-      : sleepSessionRmssdMetric;
+      : useSleepOnlyMean
+          ? sleepOnlySessionRmssd(
+              d.sleepRrMs,
+              d.sleepRrTsMs,
+              startSec: d.sleepOnsetSec,
+              endSec: d.sleepOffsetSec,
+              stages: d.hypnoStages,
+            )
+          : sleepSessionRmssdMetric;
   // An RMSSD under [kMinRmssdMs] is a stuck beat stream — identical
   // intervals — not a heart: no headline rather than a confident 0 ms.
   final sleepSessionRmssd = headlineRmssdMetric.present &&
@@ -560,8 +570,23 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
   // samples it SHOULD hold at the stream's own measured cadence), and a stream
   // with no measurable cadence yields ABSENCE rather than a guess. The
   // no-sleep-no-RHR branch above is untouched by any of that.
+  // Preserve the cadence and gaps while excluding samples explicitly scored
+  // awake or unobserved. A quiet stretch awake cannot anchor nocturnal RHR.
+  double stagedSleepHrAt(int i) {
+    if (d.hypnoStages.isEmpty) return sleepHr[i];
+    final second = sleepTs[i].floor() - d.sleepOnsetSec;
+    return second >= 0 && second < d.hypnoStages.length &&
+            isStagedAsleep(d.hypnoStages[second])
+        ? sleepHr[i]
+        : 0;
+  }
   final rhr = (hasSleep && sleepHr.isNotEmpty)
-      ? nocturnalRhr(sleepHr, tsSec: sleepTs)
+      ? nocturnalRhr(
+          sleepHr.length == sleepTs.length
+              ? List.generate(sleepHr.length, stagedSleepHrAt)
+              : sleepHr,
+          tsSec: sleepTs,
+        )
       : const Metric<NocturnalRhr>.absent(
           tier: Tier.high,
           inputs_used: ['hr_1hz', 'sleep_window'],
@@ -1160,7 +1185,9 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
       'note': headlineRmssdMetric.note,
       // Which formulation produced the headline, and the plain session mean
       // beside it, so a change in method is visible on the day it happened.
-      'method': weightedRmssdMetric.present ? 'weighted_overlap' : 'session_mean',
+      'method': weightedRmssdMetric.present
+          ? 'weighted_overlap'
+          : useSleepOnlyMean ? 'sleep_only_mean' : 'session_mean',
       'session_mean': sleepSessionRmssdMetric.present
           ? _round(sleepSessionRmssdMetric.value!, 1)
           : null,
