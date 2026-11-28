@@ -40,6 +40,7 @@ import '../sync/file_log.dart';
 import 'drive_api.dart';
 import 'cloud_transfer.dart';
 import 'diagnostic_share.dart';
+import 'issue_report.dart';
 
 /// OAuth client ids from the Google Cloud project. Empty means Koop Cloud is
 /// not set up in this build, and the screen says exactly that instead of
@@ -253,18 +254,67 @@ class CloudSync extends ChangeNotifier {
 
   /// A token without UI, or null when Google wants the person back in the
   /// loop — the foreground pass then stays quiet and the screen says so.
-  Future<String?> _token({required bool interactive}) async {
+  Future<String?> _token({required bool interactive, String? expectedEmail}) async {
     await _init();
     final acct = await GoogleSignIn.instance.attemptLightweightAuthentication();
     if (acct == null) {
       if (!interactive) return null;
       final a = await GoogleSignIn.instance.authenticate(scopeHint: const [kDriveScope]);
+      if (expectedEmail != null && a.email != expectedEmail) return null;
       return (await a.authorizationClient.authorizeScopes(const [kDriveScope])).accessToken;
     }
+    if (expectedEmail != null && acct.email != expectedEmail) return null;
     final z = await acct.authorizationClient.authorizationForScopes(const [kDriveScope]);
     if (z != null) return z.accessToken;
     if (!interactive) return null;
     return (await acct.authorizationClient.authorizeScopes(const [kDriveScope])).accessToken;
+  }
+
+  /// An explicit report saved to the signed-in user's Drive. This works from
+  /// either Cloud role and is separate from backups and scheduled diagnostics.
+  Future<Uri> saveIssueReport({
+    required String account,
+    required String id,
+    required String description,
+    required Uint8List? photoPng,
+  }) async {
+    bool allowed() => on && email == account;
+    if (!allowed()) {
+      throw const IssueReportException('Open the report from the connected Koop Cloud account.');
+    }
+    DriveApi? api;
+    try {
+      final token = await _token(interactive: true, expectedEmail: account)
+          .timeout(const Duration(minutes: 3));
+      if (token == null || !allowed()) {
+        throw const IssueReportException('Use the Google account shown in Koop Cloud.');
+      }
+      final info = await PackageInfo.fromPlatform();
+      api = DriveApi(token);
+      return await publishIssueReport(
+        api: api,
+        temporaryDirectory: await getTemporaryDirectory(),
+        id: id,
+        description: description,
+        photoPng: photoPng,
+        appVersion: info.version,
+        buildNumber: info.buildNumber,
+        algorithmVersion: kAlgoVersion,
+        canUpload: allowed,
+        now: DateTime.now(),
+      );
+    } on IssueReportException {
+      rethrow;
+    } on DriveException catch (e) {
+      if (e.unauthorized) {
+        throw const IssueReportException('Reconnect Google in Koop Cloud, then try again.');
+      }
+      throw const IssueReportException('Drive couldn’t save the report. Try again.');
+    } catch (_) {
+      throw const IssueReportException('Couldn’t save the report. Check your connection and try again.');
+    } finally {
+      api?.close();
+    }
   }
 
   /// Foreground hook: does nothing unless switched on and due. [importWhoop]

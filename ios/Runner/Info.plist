@@ -145,13 +145,8 @@
 	     shown to a user deciding about location access. -->
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Koop never needs always-on location and does not ask for it. It records your route only while a run, ride or walk is actively running — including when your screen is locked — and stops as soon as you finish. Your route stays on this device and is never uploaded.</string>
-	<!-- NSPhotoLibraryUsageDescription: not used by app code — import_screen.dart's
-	     only FilePicker call uses FileType.any (Files app / UIDocumentPicker),
-	     never .image/.media. file_picker's iOS podspec unconditionally bundles
-	     DKImagePickerController/PhotoGallery + DKPhotoGallery, which link
-	     PHPhotoLibrary APIs and trip the same ITMS-90683 static scan. -->
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Koop does not access your photo library. This permission is linked by a dependency but unused — importing your own exported WHOOP data uses the Files app, not Photos.</string>
+	<string>Koop uses your photo library when you choose a photo for an issue report. The selected photo is saved to your Google Drive when you submit the report.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>OpenStrapAppGroupIdentifier</key>

@@ -40,6 +40,7 @@ import 'data.dart';
 import 'gallery.dart';
 import 'gestures.dart';
 import 'profile.dart';
+import 'report_issue.dart';
 
 /// Unwind the profile stack back to the gate.
 ///
@@ -183,6 +184,7 @@ class _MoreSettingsState extends State<MoreSettings> {
       onAlarm: () => goto(c, const AlarmScreen()),
       onNotifications: () => goto(c, const NotificationSettings()),
       onData: () => goto(c, const DataScreen()),
+      onReportIssue: () => goto(c, const ReportIssueScreen()),
       onAutomation: () => goto(c, const AutomationSettings()),
       onCycleUnits: () => units.setSystem(units.isImperial
           ? UnitSystem.metric
@@ -533,6 +535,7 @@ class MoreSettingsView extends StatelessWidget {
       onAlarm,
       onNotifications,
       onData,
+      onReportIssue,
       onAutomation,
       onCycleUnits,
       onCycleAppearance,
@@ -579,6 +582,7 @@ class MoreSettingsView extends StatelessWidget {
     this.onAlarm,
     this.onNotifications,
     this.onData,
+    this.onReportIssue,
     this.onAutomation,
     this.onCycleUnits,
     this.onCycleAppearance,
@@ -783,6 +787,10 @@ class MoreSettingsView extends StatelessWidget {
                         onTap: onToggleUpdateChecks),
                 ]),
                 settingsGroup(c, l?.settingsGroupAbout ?? 'About', [
+                  if (onReportIssue != null)
+                    SetRow(LucideIcons.messageSquare, C.blue, 'Report an issue',
+                        sub: 'Describe a problem and attach a photo',
+                        onTap: onReportIssue),
                   if (version.isNotEmpty)
                     SetRow(LucideIcons.info, C.n500,
                         l?.settingsVersionRowTitle ?? 'Version',
