@@ -399,7 +399,7 @@ class CloudSync extends ChangeNotifier {
           return const CloudOutcome(false, 'Diagnostics are waiting for Wi-Fi.');
         }
       }
-      final token = await _token(interactive: interactive).timeout(
+      final token = await _token(interactive: interactive, expectedEmail: account).timeout(
           interactive ? const Duration(minutes: 3) : kDriveCallTimeout);
       if (token == null || !allowed()) {
         share.recordFailure('Sign in with Google again to update diagnostics.');

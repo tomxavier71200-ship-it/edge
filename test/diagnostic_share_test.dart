@@ -18,8 +18,10 @@ class _Drive extends DriveApi {
   final trashed = <String>[];
   bool private = true;
   bool failIndex = false;
+  bool failStatus = false;
   int serial = 0;
   Future<void> Function()? afterFirstShard;
+  Future<void> Function()? afterStatus;
   @override
   Future<String> folder() async => 'KOOP';
   @override
@@ -40,7 +42,8 @@ class _Drive extends DriveApi {
     String contentType = 'application/octet-stream',
     Map<String, String>? appProperties,
   }) async {
-    if (failIndex && name == kDiagnosticReportName) {
+    if ((failIndex && name == kDiagnosticReportName) ||
+        (failStatus && name == kDiagnosticStatusName)) {
       throw const SocketException('offline');
     }
     final bytes = await src.readAsBytes();
@@ -57,9 +60,10 @@ class _Drive extends DriveApi {
     uploads.add(name);
     expect(
       contentType,
-      name == kDiagnosticReportName ? 'application/json' : 'application/gzip',
+      name.endsWith('.json') ? 'application/json' : 'application/gzip',
     );
-    if (name != kDiagnosticReportName && afterFirstShard != null) {
+    if (name == kDiagnosticStatusName) await afterStatus?.call();
+    if (name.endsWith('.gz') && afterFirstShard != null) {
       final callback = afterFirstShard!;
       afterFirstShard = null;
       await callback();
@@ -74,6 +78,8 @@ class _Drive extends DriveApi {
 
   Map get index =>
       jsonDecode(utf8.decode(files[kDiagnosticReportName]!.bytes)) as Map;
+  Map get status =>
+      jsonDecode(utf8.decode(files[kDiagnosticStatusName]!.bytes)) as Map;
 }
 
 void main() {
@@ -283,6 +289,12 @@ void main() {
       }
       expect((report['workouts'] as List).single['window_edited'], 1);
       expect(report['latest_saved_band_second'], hour + 20);
+      expect(drive.uploads.first, kDiagnosticStatusName);
+      expect(drive.status['schema'], 'koop-diagnostics-status-v1');
+      expect(drive.status['latest_saved_band_second'], hour + 20);
+      expect(drive.status.containsKey('recordings'), isFalse);
+      expect(sharing.statusUrl(account), isNotNull);
+      expect(sharing.lastStatusSuccess(account), now.toLocal());
       expect(report['recordings'], hasLength(2));
       expect(sharing.lastSuccess(account), now.toLocal());
       final current = (report['recordings'] as List).last as Map;
@@ -302,13 +314,13 @@ void main() {
     },
   );
   test(
-    'unchanged hours are reused; only the small index uploads again',
+    'unchanged hours are reused; only the two small reports upload again',
     () async {
       await enable();
       await publish();
       drive.uploads.clear();
       await publish();
-      expect(drive.uploads, [kDiagnosticReportName]);
+      expect(drive.uploads, [kDiagnosticStatusName, kDiagnosticReportName]);
     },
   );
   test(
@@ -346,6 +358,11 @@ void main() {
       drive.failIndex = true;
       expect(await publish(), isFalse);
       expect(jsonEncode(drive.index), before);
+      expect(
+        drive.status['recording_report']['file_id'],
+        drive.files[kDiagnosticReportName]!.remote.id,
+      );
+      expect(sharing.lastError, contains('Latest status saved'));
       expect(drive.trashed, isEmpty);
       for (final name in prior) {
         expect(drive.files.containsKey(name), isTrue);
@@ -353,7 +370,7 @@ void main() {
       drive.failIndex = false;
       drive.uploads.clear();
       expect(await publish(), isTrue);
-      expect(drive.uploads, [kDiagnosticReportName]);
+      expect(drive.uploads, [kDiagnosticStatusName, kDiagnosticReportName]);
       expect(temp.listSync(), isEmpty);
     },
   );
@@ -363,7 +380,8 @@ void main() {
       await enable();
       drive.afterFirstShard = () => sharing.setEnabled(account, false);
       expect(await publish(), isFalse);
-      expect(drive.uploads, hasLength(1));
+      expect(drive.uploads, hasLength(2));
+      expect(drive.uploads.first, kDiagnosticStatusName);
       expect(drive.files.containsKey(kDiagnosticReportName), isFalse);
       expect(sharing.lastSuccess(account), isNull);
     },
@@ -387,7 +405,11 @@ void main() {
       final name = (drive.index['recordings'] as List).first['name'] as String;
       drive.files.remove(name);
       await publish();
-      expect(drive.uploads, [name, kDiagnosticReportName]);
+      expect(drive.uploads, [
+        kDiagnosticStatusName,
+        name,
+        kDiagnosticReportName,
+      ]);
     },
   );
   test(
@@ -413,4 +435,38 @@ void main() {
       expect(drive.uploads, isEmpty);
     },
   );
+  test('a status upload failure still allows recording publication', () async {
+    await enable();
+    drive.failStatus = true;
+    expect(await publish(), isTrue);
+    expect(drive.index['recordings'], hasLength(2));
+    expect(sharing.statusUrl(account), isNull);
+  });
+
+  test('new frames and beats during upload wait for the next report', () async {
+    await enable();
+    drive.afterStatus = () async {
+      drive.afterStatus = null;
+      await db.insert('decoded_onehz', {'rec_ts': hour + 30, 'hr': 61});
+      await db.insert('decoded_rr', {
+        'rec_ts': hour + 30,
+        'rr_ms': 975,
+        'beat_index': 0,
+      });
+    };
+    Map latestChunk() {
+      final name = (drive.index['recordings'] as List).last['name'];
+      return jsonDecode(utf8.decode(gzip.decode(drive.files[name]!.bytes)))
+          as Map;
+    }
+
+    expect(await publish(), isTrue);
+    expect(drive.index['recordings_cutoff_second'], hour + 20);
+    expect(latestChunk()['frames'], hasLength(1));
+    expect(latestChunk()['beats'], hasLength(1));
+    expect(await publish(), isTrue);
+    expect(drive.index['recordings_cutoff_second'], hour + 30);
+    expect(latestChunk()['frames'], hasLength(2));
+    expect(latestChunk()['beats'], hasLength(2));
+  });
 }

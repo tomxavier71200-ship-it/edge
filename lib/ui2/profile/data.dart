@@ -225,6 +225,8 @@ class _DataScreenState extends State<DataScreen> {
         final diagnostics = DiagnosticShare.instance;
         final diagnosticOn = diagnostics.enabledFor(cs.email);
         final diagnosticAt = diagnostics.lastSuccess(cs.email);
+        final statusAt = diagnostics.lastStatusSuccess(cs.email);
+        final statusUrl = diagnostics.statusUrl(cs.email);
         final reportUrl = diagnostics.reportUrl(cs.email);
         return settingsGroup(c, title, [
         SetRow(LucideIcons.user, C.blue, 'Google account',
@@ -265,7 +267,14 @@ class _DataScreenState extends State<DataScreen> {
               value: diagnosticOn ? 'On' : 'Off',
               onTap: _busy || cs.busy ? null : () => _run(_diagnosticAccess)),
           if (diagnosticOn) ...[
-            SetRow(LucideIcons.clock, C.n500, 'Diagnostic report',
+            SetRow(LucideIcons.copy, C.blue, 'Latest diagnostic status',
+                sub: 'App version, recent results and sync timings. Tap to copy the link.',
+                value: statusAt == null ? 'Not sent yet' : _stamp(statusAt),
+                onTap: statusUrl == null ? null : () => _run(() async {
+                  await Clipboard.setData(ClipboardData(text: statusUrl));
+                  return ('Private status link copied.', false);
+                })),
+            SetRow(LucideIcons.clock, C.n500, 'Recording report',
                 sub: diagnostics.busy
                     ? 'Preparing recordings: ${diagnostics.completedHours}/$kDiagnosticHours hours'
                     : (diagnostics.lastError ?? 'Updates after sync while Koop is open'),
@@ -276,7 +285,7 @@ class _DataScreenState extends State<DataScreen> {
                   final result = await cs.syncDiagnostics(interactive: true, force: true);
                   return (result.message, !result.ok);
                 })),
-            SetRow(LucideIcons.copy, C.blue, 'Copy diagnostics link',
+            SetRow(LucideIcons.copy, C.blue, 'Copy recording report link',
                 sub: 'Paste once into your chat using the same Google account',
                 onTap: reportUrl == null ? null : () => _run(() async {
                   await Clipboard.setData(ClipboardData(text: reportUrl));

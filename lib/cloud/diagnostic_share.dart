@@ -4,6 +4,7 @@
 // database again, and a failed upload never invalidates the previous index.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import '../state/prefs.dart';
 import 'drive_api.dart';
 
 const kDiagnosticReportName = 'koop-diagnostics-latest.json';
+const kDiagnosticStatusName = 'koop-diagnostics-status.json';
 const kDiagnosticConsentKey = 'cloud.diagnostics.account';
 const kDiagnosticInterval = Duration(minutes: 15);
 const kDiagnosticHours = 48;
@@ -143,9 +145,15 @@ Future<Map<String, Object?>> buildDiagnosticSummary(
   ''',
     [start, start],
   );
-  final edge = await db.rawQuery('''
-    SELECT MAX(rec_ts) AS latest_saved_band_second FROM decoded_onehz
-  ''');
+  final edge = (await db.rawQuery('''
+    SELECT (SELECT MAX(rec_ts) FROM decoded_onehz) AS frame_second,
+           (SELECT MAX(rec_ts) FROM decoded_rr) AS beat_second
+  ''')).single;
+  final frameSecond = edge['frame_second'] as int?;
+  final beatSecond = edge['beat_second'] as int?;
+  final lastRecording = frameSecond == null
+      ? beatSecond
+      : math.max(frameSecond, beatSecond ?? frameSecond);
   return {
     'schema': 'koop-diagnostics-v1',
     'generated_at': now.toUtc().toIso8601String(),
@@ -182,7 +190,10 @@ Future<Map<String, Object?>> buildDiagnosticSummary(
             if (transfer.containsKey(k)) k: transfer[k],
         },
     },
-    'latest_saved_band_second': edge.first['latest_saved_band_second'],
+    'latest_saved_band_second': frameSecond,
+    'recordings_cutoff_second': lastRecording == null
+        ? null
+        : math.min(now.millisecondsSinceEpoch ~/ 1000, lastRecording),
     'nights': nights,
     'workouts': sessions,
     'recording_format':
@@ -196,20 +207,25 @@ Future<Map<String, Object?>> buildDiagnosticSummary(
 
 Future<({List<int> bytes, String digest})?> buildDiagnosticHour(
   DatabaseExecutor db,
-  int start,
-) async {
+  int start, {
+  int? cutoffSecond,
+}) async {
+  final end = start + 3600;
+  final cutoffEnd = cutoffSecond == null ? end : cutoffSecond + 1;
+  final readEnd = cutoffEnd < end ? cutoffEnd : end;
+  if (readEnd <= start) return null;
   final frames = await db.query(
     'decoded_onehz',
     columns: diagnosticFrameColumns,
     where: 'rec_ts>=? AND rec_ts<?',
-    whereArgs: [start, start + 3600],
+    whereArgs: [start, readEnd],
     orderBy: 'rec_ts',
   );
   final beats = await db.query(
     'decoded_rr',
     columns: diagnosticBeatColumns,
     where: 'rec_ts>=? AND rec_ts<?',
-    whereArgs: [start, start + 3600],
+    whereArgs: [start, readEnd],
     orderBy: 'rec_ts,beat_index',
   );
   if (frames.isEmpty && beats.isEmpty) return null;
@@ -217,7 +233,7 @@ Future<({List<int> bytes, String digest})?> buildDiagnosticHour(
   final payload = {
     'schema': 'koop-diagnostic-hour-v1',
     'start_sec': start,
-    'end_sec': start + 3600,
+    'end_sec': end,
     'frame_columns': diagnosticFrameColumns,
     'beat_columns': diagnosticBeatColumns,
     'frames': [
@@ -247,15 +263,22 @@ class DiagnosticShare extends ChangeNotifier {
   bool enabledFor(String? email) => !_veto && diagnosticConsentMatches(email);
   String _key(String account, String field) =>
       'cloud.diagnostics.${diagnosticAccountKey(account)}.$field';
-  DateTime? lastSuccess(String? account) {
+  DateTime? lastSuccess(String? account) => _publishedAt(account, 'last');
+  DateTime? lastStatusSuccess(String? account) =>
+      _publishedAt(account, 'status_last');
+
+  DateTime? _publishedAt(String? account, String field) {
     if (account == null) return null;
-    final ms = Prefs.getInt(_key(account, 'last'), 0);
+    final ms = Prefs.getInt(_key(account, field), 0);
     return ms == 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
-  String? reportUrl(String? account) {
+  String? reportUrl(String? account) => _link(account, 'report');
+  String? statusUrl(String? account) => _link(account, 'status');
+
+  String? _link(String? account, String field) {
     if (account == null) return null;
-    final id = Prefs.getString(_key(account, 'report'), '');
+    final id = Prefs.getString(_key(account, field), '');
     return id.isEmpty ? null : 'https://drive.google.com/file/d/$id/view';
   }
 
@@ -283,7 +306,7 @@ class DiagnosticShare extends ChangeNotifier {
   /// revoking consent or changing account stops further files in this pass.
   Future<bool> publish({
     required DriveApi api,
-    required DatabaseExecutor db,
+    required Database db,
     required String account,
     required Directory temporaryDirectory,
     required bool Function() canUpload,
@@ -301,12 +324,15 @@ class DiagnosticShare extends ChangeNotifier {
     completedHours = 0;
     notifyListeners();
     Directory? work;
+    var statusUpdated = false;
     void check() {
       if (!enabledFor(account) || !canUpload()) throw const _SharingStopped();
     }
 
     try {
-      work = await temporaryDirectory.createTemp('koop-diagnostics-');
+      final workDir = work = await temporaryDirectory.createTemp(
+        'koop-diagnostics-',
+      );
       check();
       final parent = await api.folder();
       if (!await api.isOwnerOnly(parent)) throw const _SharedFolder();
@@ -314,7 +340,63 @@ class DiagnosticShare extends ChangeNotifier {
       final folder = await api.childFolder('Diagnostics', parent);
       if (!await api.isOwnerOnly(folder)) throw const _SharedFolder();
       final existing = await api.diagnosticFiles(folder);
-      final summary = await buildDiagnosticSummary(db, now, metadata);
+      check();
+      final summary = await db.transaction(
+        (txn) => buildDiagnosticSummary(txn, now, metadata),
+      );
+      final cutoff = summary['recordings_cutoff_second'] as int?;
+      final priorReport = existing[kDiagnosticReportName];
+
+      Future<DriveFile> uploadJson(
+        String name,
+        Map<String, Object?> data,
+      ) async {
+        final file = File('${workDir.path}/report.json');
+        await file.writeAsString(await compute(_encodeDiagnosticIndex, data));
+        check();
+        return api.upload(
+          file,
+          folder,
+          name: name,
+          existingId: existing[name]?.id,
+          contentType: 'application/json',
+          appProperties: const {'koop_support': 'v1'},
+        );
+      }
+
+      // Send the small status first. A later recording failure leaves this
+      // snapshot readable while the preceding recording index stays usable.
+      final lastStatus = lastStatusSuccess(account);
+      if (force ||
+          lastStatus == null ||
+          existing[kDiagnosticStatusName] == null ||
+          now.difference(lastStatus) >= kDiagnosticInterval) {
+        try {
+          final status = await uploadJson(kDiagnosticStatusName, {
+            ...summary,
+            'schema': 'koop-diagnostics-status-v1',
+            'recording_report': priorReport == null
+                ? null
+                : {
+                    'file_id': priorReport.id,
+                    'last_published_at': priorReport.modified
+                        .toUtc()
+                        .toIso8601String(),
+                  },
+          });
+          Prefs.setString(_key(account, 'status'), status.id);
+          Prefs.setInt(
+            _key(account, 'status_last'),
+            now.millisecondsSinceEpoch,
+          );
+          statusUpdated = true;
+          notifyListeners();
+        } on _SharingStopped {
+          rethrow;
+        } catch (_) {
+          // The regular snapshot is still useful if just the status write fails.
+        }
+      }
       final currentHour = now.toUtc().millisecondsSinceEpoch ~/ 3600000 * 3600;
       final recordings = <Map<String, Object?>>[];
       final keep = <String>{};
@@ -324,12 +406,17 @@ class DiagnosticShare extends ChangeNotifier {
         hour += 3600
       ) {
         check();
-        final data = await buildDiagnosticHour(db, hour);
+        if (cutoff == null || hour > cutoff) {
+          completedHours = kDiagnosticHours;
+          notifyListeners();
+          break;
+        }
+        final data = await buildDiagnosticHour(db, hour, cutoffSecond: cutoff);
         if (data != null) {
           final name = 'koop-replay-$hour-${data.digest}.json.gz';
           var remote = existing[name];
           if (remote == null) {
-            final file = File('${work.path}/hour.json.gz');
+            final file = File('${workDir.path}/hour.json.gz');
             await file.writeAsBytes(data.bytes);
             check();
             remote = await api.upload(
@@ -348,7 +435,7 @@ class DiagnosticShare extends ChangeNotifier {
             'name': name,
             'sha256_uncompressed': data.digest,
             'compressed_bytes': data.bytes.length,
-            'partial_hour': hour == currentHour,
+            'partial_hour': hour + 3600 > cutoff + 1,
             'utc_offset_seconds': DateTime.fromMillisecondsSinceEpoch(
               hour * 1000,
             ).timeZoneOffset.inSeconds,
@@ -359,20 +446,10 @@ class DiagnosticShare extends ChangeNotifier {
       }
       // Publish the index LAST. Existing readers always have a complete old or
       // complete new set, even if a request or the process stops mid-transfer.
-      summary['recordings'] = recordings;
-      final index = File('${work.path}/report.json');
-      final text = await compute(_encodeDiagnosticIndex, summary);
-      await index.writeAsString(text);
-      final prior = existing[kDiagnosticReportName];
-      check();
-      final report = await api.upload(
-        index,
-        folder,
-        name: kDiagnosticReportName,
-        existingId: prior?.id,
-        contentType: 'application/json',
-        appProperties: const {'koop_support': 'v1'},
-      );
+      final report = await uploadJson(kDiagnosticReportName, {
+        ...summary,
+        'recordings': recordings,
+      });
       Prefs.setString(_key(account, 'report'), report.id);
       Prefs.setInt(_key(account, 'last'), now.millisecondsSinceEpoch);
       // Only managed, tagged replay files in our diagnostic folder are retired.
@@ -398,9 +475,9 @@ class DiagnosticShare extends ChangeNotifier {
           'Readable diagnostics require owner-only Drive access. No report was uploaded.';
       return false;
     } catch (_) {
-      lastError =
-          'Diagnostic report could not be updated. Your encrypted backup '
-          'is unaffected. Retry diagnostic sharing.';
+      lastError = statusUpdated
+          ? 'Latest status saved. Recording upload did not finish. Retry diagnostics.'
+          : 'Diagnostic report could not be updated. Retry diagnostic sharing.';
       return false;
     } finally {
       if (work != null &&

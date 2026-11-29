@@ -10,8 +10,9 @@ that consent. Revocation is checked before each subsequent upload.
 
 1. Update Koop, then open Settings → Data and backups → Koop Cloud.
 2. Use the sending iPhone's Google account and enable **Private diagnostics**.
-3. After the report finishes, use **Copy diagnostics link** and paste it into
-   the chat once. Connect Google Drive in that chat with the same account.
+3. Tap **Latest diagnostic status** to copy the small report's link. To replay
+   sensor readings, use **Copy recording report link**. Connect Google Drive
+   in the chat with the same account.
 4. Future requests can read the updated file through that Drive connection.
    This must be verified with an actual connector read; account matching and a
    successful upload alone do not prove the chat can access the file.
@@ -39,6 +40,11 @@ and an index of up to 48 hourly recordings.
 The report omits account addresses, hardware identifiers, credentials, coach
 conversations, free-text journals and unredacted application logs. Workouts
 marked private are omitted. Sleep stages retain their estimate status.
+
+`koop-diagnostics-status.json` sends the same summary before uploading the
+hourly files and identifies the last published recording index at capture time.
+The full index carries a `recordings_cutoff_second` set when the summary is
+read. Frames and beats after that second are picked up by the next refresh.
 
 Hourly `koop-replay-<start>-<sha256>.json.gz` files contain positional arrays with
 explicit column names. They retain HR, gravity, flags, steps, raw scalar channels
