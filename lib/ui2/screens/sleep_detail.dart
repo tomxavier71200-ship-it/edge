@@ -21,7 +21,6 @@ import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
-import '../../state/locale_controller.dart';
 import '../../state/prefs.dart';
 import '../../models/metric.dart';
 import '../ui2.dart';
@@ -438,7 +437,7 @@ class SleepDetail extends StatefulWidget {
   State<SleepDetail> createState() => _SleepDetailState();
 }
 
-class _SleepDetailState extends State<SleepDetail> {
+class _SleepDetailState extends State<SleepDetail> with RevisionReload {
   SleepData? _d;
   bool _loading = true;
   String? _day;
@@ -466,44 +465,17 @@ class _SleepDetailState extends State<SleepDetail> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  // `_rough` bakes `AppLocalizations` strings into `knows`/`moved` at load
-  // time (see `loadRoughNight`), so a language switch while this screen is
-  // alive would otherwise leave the rough-night card showing the old locale
-  // until the user steps to another day. Sentinel so the system-default
-  // locale (`code == null`) is not mistaken for "never seen yet" on the first
-  // pass — same fix as `RevisionReload`/`DayTimelineScreen`.
-  static const Object _localeUnset = Object();
-  Object? _seenLocale = _localeUnset;
+  @override
+  bool get revisionReloads => widget.data == null;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final Object localeKey;
-    try {
-      final code = context.watch<LocaleController>().code;
-      localeKey = code ?? Localizations.localeOf(context);
-    } catch (_) {
-      return;
-    }
-    if (identical(_seenLocale, _localeUnset)) {
-      _seenLocale = localeKey;
-    } else if (_seenLocale != localeKey && widget.data == null) {
-      _seenLocale = localeKey;
-      _load();
-    }
-  }
-
-  // A locale change and `_goDay` can each kick off a `_load()` while a prior
-  // one is still in flight; whichever resolves last would otherwise win and
-  // could paint the wrong night. Stamp each call and only apply the result
-  // still holding the latest stamp.
-  int _loadGen = 0;
+  void reload() => _load();
 
   Future<void> _load() async {
-    final gen = ++_loadGen;
+    final token = beginRead(#sleep);
     final repo = repoOf(context);
     if (repo == null) {
-      if (mounted && gen == _loadGen) setState(() => _loading = false);
+      if (stillNewest(#sleep, token)) setState(() => _loading = false);
       return;
     }
     try {
@@ -517,11 +489,11 @@ class _SleepDetailState extends State<SleepDetail> {
               Prefs.getString(kRoughNightDismissed, '') != d.day
           ? await loadRoughNight(repo, d.day!, c: mounted ? context : null)
           : null;
-      if (mounted && gen == _loadGen) {
+      if (stillNewest(#sleep, token)) {
         setState(() => (_d = d, _rough = rough, _loading = false));
       }
     } catch (_) {
-      if (mounted && gen == _loadGen) setState(() => _loading = false);
+      if (stillNewest(#sleep, token)) setState(() => _loading = false);
     }
   }
 

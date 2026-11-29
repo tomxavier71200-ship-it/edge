@@ -8,9 +8,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/models/metric.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
+import 'package:provider/provider.dart';
 
 final _onset = DateTime(2026, 5, 19, 23, 7).millisecondsSinceEpoch ~/ 1000;
 
@@ -44,6 +47,37 @@ Map<String, dynamic> _night({
 
 List<double> _flat(int n, double v) => List<double>.filled(n, v);
 
+class _SleepRepository extends LocalRepository {
+  static const day = '2026-05-20';
+  Map<String, dynamic> night = const {};
+
+  @override
+  Future<List<String>> availableDays() async => const [day];
+
+  @override
+  Future<Map<String, dynamic>> getToday() async => const {};
+
+  @override
+  Future<Map<String, dynamic>> getDaySleepV2(String date) async => night;
+
+  @override
+  Future<Map<String, dynamic>> getDayTimeline(String date) async => const {};
+
+  @override
+  Future<Map<String, dynamic>> getInsights() async => const {};
+
+  @override
+  Future<Map<String, dynamic>> getChart(
+    String metric, {
+    int? from,
+    int? to,
+    Set<String> signals = const {},
+  }) async => const {};
+
+  @override
+  Future<List<Map<String, dynamic>>> sleepWindows({int days = 60}) async => [];
+}
+
 /// The whole page, in a viewport tall enough to build every section — a
 /// `RenderFlex` overflow anywhere below the fold fails the pump.
 Future<void> _pump(WidgetTester t, SleepData d, {double scale = 1}) async {
@@ -61,6 +95,41 @@ Future<void> _pump(WidgetTester t, SleepData d, {double scale = 1}) async {
 }
 
 void main() {
+  testWidgets('saved sleep appears in the open detail screen', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 5200 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final repo = _SleepRepository();
+    final app = AppState.forTesting()..repo = repo;
+    addTearDown(app.dispose);
+
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const SleepDetail(day: _SleepRepository.day),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('No night to show'), findsOneWidget);
+    final state = t.state(find.byType(SleepDetail));
+
+    repo.night = _night();
+    app.bumpInsights();
+    await t.pumpAndSettle();
+
+    expect(find.text('No night to show'), findsNothing);
+    expect(find.text('7:23'), findsWidgets);
+
+    repo.night = _night(tst: 413);
+    app.bumpInsights();
+    await t.pumpAndSettle();
+
+    expect(find.text('7:23'), findsNothing);
+    expect(find.text('6:53'), findsWidgets);
+    expect(t.state(find.byType(SleepDetail)), same(state));
+  });
+
   testWidgets('sleep screen does not repeat performance as hours vs needed',
       (t) async {
     final noon = DateTime(2026, 10, 15, 12).millisecondsSinceEpoch ~/ 1000;
