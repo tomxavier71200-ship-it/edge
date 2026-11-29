@@ -1295,6 +1295,22 @@ List<PhysioDay> calendarDays(
                 s.window!.offsetMs! ~/ 1000)) {
           s = ana.SleepSegmentation.absent;
         }
+        if (s.present) {
+          final wider = _supportedEarlierOnset(sub, loS, accelSlice, s, tzOffset);
+          if (wider != null) {
+            final extended = ana.segmentSleep(
+              accelSlice,
+              hrSlice,
+              rrMs: rrMsSeg,
+              rrTsMs: rrTsSeg,
+              forcedWindow: wider,
+            );
+            if (extended.present && (extended.tstSec ?? 0) > (s.tstSec ?? 0)) {
+              s = extended;
+              src = 'auto_fallback';
+            }
+          }
+        }
         if (!s.present) {
           // Approach 2: accel-led detection found nothing → HR-led fallback.
           // Propose the longest sustained nocturnal HR dip, then STAGE it via the
@@ -1377,6 +1393,81 @@ List<PhysioDay> calendarDays(
     dayStart = dayEnd;
   }
   return days;
+}
+
+/// A main sleep found from gravity changes can start hours inside the same
+/// wrist-angle opportunity. Recover the earlier part only with sustained
+/// observed stillness, comparable HR, and no sustained walking. Stage the
+/// extended window as an estimate and keep the detected wake boundary.
+({int onsetSec, int offsetSec})? _supportedEarlierOnset(
+  Substrate sub,
+  int searchStartIndex,
+  List<ana.AccelSample> accel,
+  ana.SleepSegmentation primary,
+  int Function(int) tzOffset,
+) {
+  final window = primary.window;
+  if (window?.onsetMs == null || window?.offsetMs == null) return null;
+  final onset = window!.onsetMs! ~/ 1000;
+  final wake = window.offsetMs! ~/ 1000;
+  const minHeadSec = ana.AdvancedSleepStager.nightHeadMinMin * 60;
+
+  int localHour(int second) => ((second + tzOffset(second)) % 86400) ~/ 3600;
+  bool overnight(int second) {
+    final hour = localHour(second);
+    return hour < ana.AdvancedSleepStager.daytimeBandStartHour ||
+        hour >= ana.AdvancedSleepStager.daytimeBandEndHour;
+  }
+
+  if (!overnight(onset) ||
+      onset - (accel.first.tsMs ~/ 1000) < minHeadSec) {
+    return null;
+  }
+  final opportunity = ana.vanHeesSleepWindow(accel).value;
+  if (opportunity?.onsetMs == null || opportunity?.offsetMs == null) return null;
+  final earlier = opportunity!.onsetMs! ~/ 1000;
+  final duration = onset - earlier;
+  if (duration < minHeadSec ||
+      !overnight(earlier) ||
+      opportunity.offsetMs! ~/ 1000 < onset ||
+      wake - earlier > ana.AdvancedSleepStager.maxMainSleepSpanS ||
+      _walkedThrough(sub, earlier, onset) ||
+      _walkedThrough(sub, earlier, wake)) {
+    return null;
+  }
+
+  final headHr = <double>[];
+  var stillSeconds = 0;
+  var previous = earlier;
+  const maxGap = ana.AdvancedSleepStager.maxGapMin * 60;
+  for (var i = opportunity.onsetIdx; i < opportunity.offsetIdx; i++) {
+    final second = accel[i].tsMs ~/ 1000;
+    if (second >= onset) break;
+    final bpm = sub.hr[searchStartIndex + i];
+    if (!accel[i].valid || bpm <= 0) continue;
+    if (second - previous > maxGap) return null;
+    previous = second;
+    headHr.add(bpm.toDouble());
+    if (opportunity.immobile[i]) stillSeconds++;
+  }
+  if (onset - previous > maxGap ||
+      stillSeconds < duration * kMinAccelCoverageForVanHees) {
+    return null;
+  }
+  final lo = _lowerBound(sub.tsSec, onset);
+  final hi = _lowerBound(sub.tsSec, wake);
+  final mainHr = [
+    for (var i = lo; i < hi; i++)
+      if (sub.hr[i] > 0) sub.hr[i].toDouble(),
+  ];
+  if (mainHr.length < ana.AdvancedSleepStager.hrRefineMinSamples) return null;
+  final headMedian = ana.median(headHr);
+  final mainMedian = ana.median(mainHr);
+  if (headMedian == null || mainMedian == null ||
+      headMedian > mainMedian * ana.AdvancedSleepStager.hrSleepBaselineMult) {
+    return null;
+  }
+  return (onsetSec: earlier, offsetSec: wake);
 }
 
 /// Whether the band's own pedometer counted real walking in [onsetSec,

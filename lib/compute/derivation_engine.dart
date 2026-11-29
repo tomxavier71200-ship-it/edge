@@ -1929,7 +1929,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // wrist motion continues throughout, keeping the existing riding length floor.
 // 129 -> 130: exclude awake and unobserved seconds from nocturnal resting HR
 // and from the non-overlapping nightly RMSSD fallback when stages are available.
-const int kAlgoVersion = 130;
+// 130 -> 131: recover an earlier overnight onset supported by wrist angle,
+// measured HR and step evidence when the main detector misses the first block.
+const int kAlgoVersion = 131;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
