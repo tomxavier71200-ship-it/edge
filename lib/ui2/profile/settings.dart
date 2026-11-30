@@ -603,235 +603,223 @@ class MoreSettingsView extends StatelessWidget {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     final on = l?.stateOn ?? 'On';
+    final koopLayout = KoopPageBody.usesLargeTitle(c);
+    final appStyle = settingsGroup(c, 'App style', [
+      SetRow.toggle(LucideIcons.palette, C.blue, 'WHOOP mode',
+          sub: 'Change the tabs, dials and colours on your dashboard',
+          value: whoopLook,
+          onTap: onToggleWhoopLook),
+    ]);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.settingsNavTitle ?? 'Settings'),
+      body: KoopPageBody(
+        title: l?.settingsNavTitle ?? 'Settings',
+        children: [
+          if (!koopLayout) ...[const SizedBox(height: S.x4), appStyle],
+          // No "Edit profile" here. It lives in one place — Quick access
+          // on the Profile screen — because two doors to one form is how
+          // a user ends up unsure which one is the real setting.
+          settingsGroup(c, l?.settingsGroupTheBand ?? 'The band', [
+            SetRow(LucideIcons.alarmClock, C.orange,
+                l?.settingsAlarmRowTitle ?? 'Alarm',
+                sub: l?.settingsAlarmRowSub ??
+                    'Buzzes on your wrist, on the band’s own clock',
+                onTap: onAlarm),
+            // Off by default — an existing user did not ask their band
+            // to start buzzing mid-workout. The target-zone row below
+            // only appears once this is on; a target for an alert
+            // that's off is furniture, same rule as battery/water above.
+            SetRow.toggle(LucideIcons.heartPulse, C.red,
+                l?.settingsZoneAlertRowTitle ?? 'HR zone alert',
+                sub: l?.settingsZoneAlertRowSub ??
+                    'Buzz when your heart rate crosses into or out of '
+                        'the target zone during a live workout',
+                value: zoneAlertEnabled,
+                onTap: onToggleZoneAlert),
+            if (zoneAlertEnabled)
+              SetRow(LucideIcons.target, C.red,
+                  l?.settingsZoneAlertTargetRowTitle ?? 'Target zone',
+                  value: l?.settingsZoneAlertTargetRowValue(
+                          zoneAlertZone) ??
+                      'Zone $zoneAlertZone',
+                  chevron: false,
+                  onTap: onCycleZoneAlertZone),
+          ]),
+          // NOT in Preferences. Units and Appearance change how numbers
+          // are drawn; this one asks the OS for a sensor and decides
+          // where a measurement comes from. Its own group, next to the
+          // band, because the two together are the step ladder — the
+          // band covers the workout, the phone covers the rest — and
+          // "This phone" is what the sources screen already calls it.
+          settingsGroup(c, l?.settingsGroupThisPhone ?? 'This phone', [
+            SetRow.toggle(LucideIcons.footprints, C.teal,
+                l?.settingsStepsRowTitle ?? 'Steps',
+                sub: l?.settingsStepsRowSub ??
+                    'This phone’s own step counter, for the hours the '
+                        'band doesn’t cover. Nothing leaves the device',
+                value: phoneSteps,
+                onTap: onTogglePhoneSteps),
+          ]),
+          settingsGroup(
+              c, l?.settingsGroupNotifications ?? 'Notifications', [
+            SetRow(LucideIcons.bell, C.blue,
+                l?.settingsManageNotificationsRowTitle ??
+                    'Manage notifications',
+                sub: l?.settingsManageNotificationsRowSub ??
+                    'What may interrupt you, quiet hours, and off '
+                        'switches for all of them',
+                onTap: onNotifications),
+          ]),
+          if (koopLayout) appStyle,
+          settingsGroup(c, l?.settingsGroupPreferences ?? 'Preferences', [
+            SetRow(LucideIcons.ruler, C.blue,
+                l?.settingsUnitsRowTitle ?? 'Units',
+                value: units, onTap: onCycleUnits),
+            // No Appearance row: the app is dark-only (see
+            // ThemeController.effective), so a picker would do nothing.
+            if (appIcon != null)
+              _IconRow(chosen: appIcon!, onPick: onPickIcon),
+            // Opt-in, and it says what it does rather than what it is
+            // about — "Cycle tracking" alone leaves you guessing whether
+            // switching it off throws the entries away.
+            SetRow.toggle(LucideIcons.droplet, C.pink,
+                l?.settingsCycleTrackingRowTitle ?? 'Cycle tracking',
+                sub: l?.settingsCycleTrackingRowSub ??
+                    'Adds the Cycle tab to Wellness. Off hides it and '
+                        'keeps everything already logged',
+                value: cycleTracking,
+                onTap: onToggleCycleTracking),
+          ]),
+          settingsGroup(c, l?.settingsGroupYourData ?? 'Your data', [
+            SetRow(LucideIcons.download, C.green,
+                l?.settingsExportBackupImportRowTitle ??
+                    'Export, backup, import',
+                sub: l?.settingsExportBackupImportRowSub ??
+                    'Spreadsheets, a full copy, and bringing history in',
+                onTap: onData),
+            // The row P1 was missing. Everything behind it — the
+            // permission request, the retry/backoff, the four gates —
+            // was already written and simply had no way to be switched
+            // on, so the write entitlement and usage strings described a
+            // path that could not run.
+            SetRow.toggle(LucideIcons.heartPulse, C.red,
+                l?.settingsWriteToHealthStoreRowTitle(healthStore) ??
+                    'Write to $healthStore',
+                sub: healthSyncSub(c, healthSync, healthState, healthStore),
+                value: healthSync,
+                onTap: onToggleHealthSync),
+          ]),
+          settingsGroup(c, l?.settingsGroupAutomation ?? 'Automation', [
+            // The picker died with the old ui tree and the engine kept
+            // running against a mapping nothing could set — the whole
+            // feature was live code pinned at "do nothing".
+            Builder(
+                builder: (c) => SetRow(
+                    LucideIcons.hand, C.orange,
+                    AppLocalizations.of(c)?.settingsDoubleTapRowTitle ??
+                        'Double-tap',
+                    sub: AppLocalizations.of(c)
+                            ?.settingsDoubleTapRowSub ??
+                        'What a double-tap on the band does',
+                    onTap: () => goto(c, const BandGestures()))),
+            SetRow(LucideIcons.workflow, C.indigo,
+                l?.settingsTaskerShortcutsRowTitle ??
+                    'Tasker and Shortcuts',
+                // The row states the asymmetry rather than leaving it to
+                // the screen: someone on an iPhone should learn what they
+                // are not getting before they tap into it.
+                sub: l?.settingsTaskerShortcutsRowSub ??
+                    'Android only for events out. iOS can buzz the band '
+                        'but cannot be triggered by it',
+                onTap: onAutomation),
+          ]),
+          settingsGroup(c, l?.settingsGroupPrivacy ?? 'Privacy', [
+            SetRow.toggle(LucideIcons.bug, C.orange,
+                l?.settingsCrashReportsRowTitle ?? 'Crash reports',
+                sub: l?.settingsCrashReportsRowSub ??
+                    'Nothing is sent until you say so',
+                value: telemetry,
+                onTap: onToggleTelemetry),
+            // The food log's one outbound call. Named by what it sends,
+            // not by the feature it powers — a scan is the only thing
+            // that triggers it and the barcode is the whole payload.
+            SetRow.toggle(LucideIcons.scanBarcode, C.domFood,
+                l?.settingsBarcodeLookupRowTitle ??
+                    'Look barcodes up online',
+                sub: l?.settingsBarcodeLookupRowSub ??
+                    'Sends a scanned barcode to openfoodfacts.org. '
+                        'Nothing about you goes with it',
+                value: barcodeLookup,
+                onTap: onToggleBarcodeLookup),
+            if (showHealthShare)
+              SetRow.toggle(LucideIcons.cloudUpload, C.red,
+                  l?.settingsContributeHealthDataRowTitle ??
+                      'Contribute my health data',
+                  sub: l?.settingsContributeHealthDataRowSub ??
+                      'Uploads your whole database once a day, on '
+                          'Wi-Fi and charging, to improve the algorithms',
+                  value: healthShare,
+                  onTap: onToggleHealthShare),
+            if (showUpdateChecks)
+              SetRow.toggle(LucideIcons.refreshCw, C.blue,
+                  l?.settingsCheckForUpdatesRowTitle ??
+                      'Check for updates',
+                  sub: updateMandatory
+                      ? (l?.settingsUpdateBelowMinimum ??
+                          'This build is below the minimum supported '
+                              'build. Install the newer release from GitHub')
+                      : updateAvailable
+                          ? (l?.settingsUpdateAvailable ??
+                              'A newer build is published on GitHub')
+                          : (l?.settingsUpdateCheckSub ??
+                              'Asks the release server on launch. It sees '
+                                  'your IP address and when you open the app'),
+                  value: updateChecks,
+                  onTap: onToggleUpdateChecks),
+          ]),
+          settingsGroup(c, l?.settingsGroupAbout ?? 'About', [
+            if (onReportIssue != null)
+              SetRow(LucideIcons.messageSquare, C.blue, 'Report an issue',
+                  sub: 'Describe a problem and attach a photo',
+                  onTap: onReportIssue),
+            if (version.isNotEmpty)
+              SetRow(LucideIcons.info, C.n500,
+                  l?.settingsVersionRowTitle ?? 'Version',
+                  value: version, chevron: false, onTap: onVersionTap),
+            // Where the licences of what this app uses are written out
+            // in full. Open Food Facts' ODbL asks for the notice to be
+            // reachable, not only for the credit beside the numbers.
+            SetRow(LucideIcons.scale, C.n500,
+                l?.settingsNoticesLicencesRowTitle ??
+                    'Notices and licences',
+                sub: l?.settingsNoticesLicencesRowSub ??
+                    'Who this app is not, and whose data it uses',
+                onTap: () => launchUrl(
+                    Uri.parse(
+                        'https://openstrap.github.io/edge/notice.html'),
+                    mode: LaunchMode.externalApplication)),
+          ]),
+          if (devMode)
+            settingsGroup(c, l?.settingsGroupDeveloper ?? 'Developer', [
+              SetRow(LucideIcons.layoutGrid, C.purple,
+                  l?.settingsComponentGalleryRowTitle ??
+                      'Component gallery',
+                  sub: l?.settingsComponentGalleryRowSub ??
+                      'Every component, at any text scale, in either '
+                          'theme',
+                  onTap: onGallery),
+              SetRow(LucideIcons.code, C.n500,
+                  l?.settingsDeveloperModeRowTitle ?? 'Developer mode',
+                  value: on, chevron: false, onTap: onToggleDev),
+            ]),
+          const SizedBox(height: S.x6),
+          Surface(
+            pad: const EdgeInsets.symmetric(horizontal: S.x4),
+            child: SetRow(LucideIcons.trash2, C.red,
+                l?.settingsResetAllDataRowTitle ?? 'Reset all data',
+                danger: true, chevron: false, onTap: onReset),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                const SizedBox(height: S.x4),
-                // App style first, where it is found: WHOOP mode turns the
-                // app into WHOOP's screens and colours; off is Koop's own
-                // layout, exactly as it was.
-                settingsGroup(c, 'App style', [
-                  SetRow.toggle(LucideIcons.palette, C.blue, 'WHOOP mode',
-                      sub: 'WHOOP’s screens, tabs, dials and colours. Off '
-                          'brings back Koop’s own',
-                      value: whoopLook,
-                      onTap: onToggleWhoopLook),
-                ]),
-                // No "Edit profile" here. It lives in one place — Quick access
-                // on the Profile screen — because two doors to one form is how
-                // a user ends up unsure which one is the real setting.
-                settingsGroup(c, l?.settingsGroupTheBand ?? 'The band', [
-                  SetRow(LucideIcons.alarmClock, C.orange,
-                      l?.settingsAlarmRowTitle ?? 'Alarm',
-                      sub: l?.settingsAlarmRowSub ??
-                          'Buzzes on your wrist, on the band’s own clock',
-                      onTap: onAlarm),
-                  // Off by default — an existing user did not ask their band
-                  // to start buzzing mid-workout. The target-zone row below
-                  // only appears once this is on; a target for an alert
-                  // that's off is furniture, same rule as battery/water above.
-                  SetRow.toggle(LucideIcons.heartPulse, C.red,
-                      l?.settingsZoneAlertRowTitle ?? 'HR zone alert',
-                      sub: l?.settingsZoneAlertRowSub ??
-                          'Buzz when your heart rate crosses into or out of '
-                              'the target zone during a live workout',
-                      value: zoneAlertEnabled,
-                      onTap: onToggleZoneAlert),
-                  if (zoneAlertEnabled)
-                    SetRow(LucideIcons.target, C.red,
-                        l?.settingsZoneAlertTargetRowTitle ?? 'Target zone',
-                        value: l?.settingsZoneAlertTargetRowValue(
-                                zoneAlertZone) ??
-                            'Zone $zoneAlertZone',
-                        chevron: false,
-                        onTap: onCycleZoneAlertZone),
-                ]),
-                // NOT in Preferences. Units and Appearance change how numbers
-                // are drawn; this one asks the OS for a sensor and decides
-                // where a measurement comes from. Its own group, next to the
-                // band, because the two together are the step ladder — the
-                // band covers the workout, the phone covers the rest — and
-                // "This phone" is what the sources screen already calls it.
-                settingsGroup(c, l?.settingsGroupThisPhone ?? 'This phone', [
-                  SetRow.toggle(LucideIcons.footprints, C.teal,
-                      l?.settingsStepsRowTitle ?? 'Steps',
-                      sub: l?.settingsStepsRowSub ??
-                          'This phone’s own step counter, for the hours the '
-                              'band doesn’t cover. Nothing leaves the device',
-                      value: phoneSteps,
-                      onTap: onTogglePhoneSteps),
-                ]),
-                settingsGroup(
-                    c, l?.settingsGroupNotifications ?? 'Notifications', [
-                  SetRow(LucideIcons.bell, C.blue,
-                      l?.settingsManageNotificationsRowTitle ??
-                          'Manage notifications',
-                      sub: l?.settingsManageNotificationsRowSub ??
-                          'What may interrupt you, quiet hours, and off '
-                              'switches for all of them',
-                      onTap: onNotifications),
-                ]),
-                settingsGroup(c, l?.settingsGroupPreferences ?? 'Preferences', [
-                  SetRow(LucideIcons.ruler, C.blue,
-                      l?.settingsUnitsRowTitle ?? 'Units',
-                      value: units, onTap: onCycleUnits),
-                  // No Appearance row: the app is dark-only (see
-                  // ThemeController.effective), so a picker would do nothing.
-                  if (appIcon != null)
-                    _IconRow(chosen: appIcon!, onPick: onPickIcon),
-                  // Opt-in, and it says what it does rather than what it is
-                  // about — "Cycle tracking" alone leaves you guessing whether
-                  // switching it off throws the entries away.
-                  SetRow.toggle(LucideIcons.droplet, C.pink,
-                      l?.settingsCycleTrackingRowTitle ?? 'Cycle tracking',
-                      sub: l?.settingsCycleTrackingRowSub ??
-                          'Adds the Cycle tab to Wellness. Off hides it and '
-                              'keeps everything already logged',
-                      value: cycleTracking,
-                      onTap: onToggleCycleTracking),
-                ]),
-                settingsGroup(c, l?.settingsGroupYourData ?? 'Your data', [
-                  SetRow(LucideIcons.download, C.green,
-                      l?.settingsExportBackupImportRowTitle ??
-                          'Export, backup, import',
-                      sub: l?.settingsExportBackupImportRowSub ??
-                          'Spreadsheets, a full copy, and bringing history in',
-                      onTap: onData),
-                  // The row P1 was missing. Everything behind it — the
-                  // permission request, the retry/backoff, the four gates —
-                  // was already written and simply had no way to be switched
-                  // on, so the write entitlement and usage strings described a
-                  // path that could not run.
-                  SetRow.toggle(LucideIcons.heartPulse, C.red,
-                      l?.settingsWriteToHealthStoreRowTitle(healthStore) ??
-                          'Write to $healthStore',
-                      sub: healthSyncSub(c, healthSync, healthState, healthStore),
-                      value: healthSync,
-                      onTap: onToggleHealthSync),
-                ]),
-                settingsGroup(c, l?.settingsGroupAutomation ?? 'Automation', [
-                  // The picker died with the old ui tree and the engine kept
-                  // running against a mapping nothing could set — the whole
-                  // feature was live code pinned at "do nothing".
-                  Builder(
-                      builder: (c) => SetRow(
-                          LucideIcons.hand, C.orange,
-                          AppLocalizations.of(c)?.settingsDoubleTapRowTitle ??
-                              'Double-tap',
-                          sub: AppLocalizations.of(c)
-                                  ?.settingsDoubleTapRowSub ??
-                              'What a double-tap on the band does',
-                          onTap: () => goto(c, const BandGestures()))),
-                  SetRow(LucideIcons.workflow, C.indigo,
-                      l?.settingsTaskerShortcutsRowTitle ??
-                          'Tasker and Shortcuts',
-                      // The row states the asymmetry rather than leaving it to
-                      // the screen: someone on an iPhone should learn what they
-                      // are not getting before they tap into it.
-                      sub: l?.settingsTaskerShortcutsRowSub ??
-                          'Android only for events out. iOS can buzz the band '
-                              'but cannot be triggered by it',
-                      onTap: onAutomation),
-                ]),
-                settingsGroup(c, l?.settingsGroupPrivacy ?? 'Privacy', [
-                  SetRow.toggle(LucideIcons.bug, C.orange,
-                      l?.settingsCrashReportsRowTitle ?? 'Crash reports',
-                      sub: l?.settingsCrashReportsRowSub ??
-                          'Nothing is sent until you say so',
-                      value: telemetry,
-                      onTap: onToggleTelemetry),
-                  // The food log's one outbound call. Named by what it sends,
-                  // not by the feature it powers — a scan is the only thing
-                  // that triggers it and the barcode is the whole payload.
-                  SetRow.toggle(LucideIcons.scanBarcode, C.domFood,
-                      l?.settingsBarcodeLookupRowTitle ??
-                          'Look barcodes up online',
-                      sub: l?.settingsBarcodeLookupRowSub ??
-                          'Sends a scanned barcode to openfoodfacts.org. '
-                              'Nothing about you goes with it',
-                      value: barcodeLookup,
-                      onTap: onToggleBarcodeLookup),
-                  if (showHealthShare)
-                    SetRow.toggle(LucideIcons.cloudUpload, C.red,
-                        l?.settingsContributeHealthDataRowTitle ??
-                            'Contribute my health data',
-                        sub: l?.settingsContributeHealthDataRowSub ??
-                            'Uploads your whole database once a day, on '
-                                'Wi-Fi and charging, to improve the algorithms',
-                        value: healthShare,
-                        onTap: onToggleHealthShare),
-                  if (showUpdateChecks)
-                    SetRow.toggle(LucideIcons.refreshCw, C.blue,
-                        l?.settingsCheckForUpdatesRowTitle ??
-                            'Check for updates',
-                        sub: updateMandatory
-                            ? (l?.settingsUpdateBelowMinimum ??
-                                'This build is below the minimum supported '
-                                    'build. Install the newer release from GitHub')
-                            : updateAvailable
-                                ? (l?.settingsUpdateAvailable ??
-                                    'A newer build is published on GitHub')
-                                : (l?.settingsUpdateCheckSub ??
-                                    'Asks the release server on launch. It sees '
-                                        'your IP address and when you open the app'),
-                        value: updateChecks,
-                        onTap: onToggleUpdateChecks),
-                ]),
-                settingsGroup(c, l?.settingsGroupAbout ?? 'About', [
-                  if (onReportIssue != null)
-                    SetRow(LucideIcons.messageSquare, C.blue, 'Report an issue',
-                        sub: 'Describe a problem and attach a photo',
-                        onTap: onReportIssue),
-                  if (version.isNotEmpty)
-                    SetRow(LucideIcons.info, C.n500,
-                        l?.settingsVersionRowTitle ?? 'Version',
-                        value: version, chevron: false, onTap: onVersionTap),
-                  // Where the licences of what this app uses are written out
-                  // in full. Open Food Facts' ODbL asks for the notice to be
-                  // reachable, not only for the credit beside the numbers.
-                  SetRow(LucideIcons.scale, C.n500,
-                      l?.settingsNoticesLicencesRowTitle ??
-                          'Notices and licences',
-                      sub: l?.settingsNoticesLicencesRowSub ??
-                          'Who this app is not, and whose data it uses',
-                      onTap: () => launchUrl(
-                          Uri.parse(
-                              'https://openstrap.github.io/edge/notice.html'),
-                          mode: LaunchMode.externalApplication)),
-                ]),
-                if (devMode)
-                  settingsGroup(c, l?.settingsGroupDeveloper ?? 'Developer', [
-                    SetRow(LucideIcons.layoutGrid, C.purple,
-                        l?.settingsComponentGalleryRowTitle ??
-                            'Component gallery',
-                        sub: l?.settingsComponentGalleryRowSub ??
-                            'Every component, at any text scale, in either '
-                                'theme',
-                        onTap: onGallery),
-                    SetRow(LucideIcons.code, C.n500,
-                        l?.settingsDeveloperModeRowTitle ?? 'Developer mode',
-                        value: on, chevron: false, onTap: onToggleDev),
-                  ]),
-                const SizedBox(height: S.x6),
-                Surface(
-                  pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                  child: SetRow(LucideIcons.trash2, C.red,
-                      l?.settingsResetAllDataRowTitle ?? 'Reset all data',
-                      danger: true, chevron: false, onTap: onReset),
-                ),
-              ],
-            ),
-          ),
-        ]),
+        ],
       ),
     );
   }
@@ -962,301 +950,291 @@ class NotificationSettingsView extends StatelessWidget {
     void set(NotificationPrefs next) => onChanged?.call(next);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.settingsNotificationsNavTitle ?? 'Notifications',
-                sub: l?.settingsNotificationsNavSub ??
-                    'WHAT MAY INTERRUPT YOU'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                if (!granted)
-                  StatusCard(
-                    l?.settingsNotificationsOffSystemTitle ??
-                        'Notifications are off at the system level',
-                    l?.settingsNotificationsOffSystemBody ??
-                        'Nothing below can reach you until the OS lets it.',
-                    fix: l?.settingsTurnThemOn ?? 'Turn them on',
-                    icon: LucideIcons.bellOff,
-                    onFix: onRequestPermission,
-                  ),
-                if (loaded) ...[
-                  settingsGroup(
-                      c,
-                      l?.settingsGroupManageNotifications ??
-                          'Manage notifications', [
-                    SetRow.toggle(LucideIcons.heartPulse, C.red,
-                        l?.settingsHealthExceptionsRowTitle ??
-                            'Health exceptions',
-                        sub: l?.settingsHealthExceptionsRowSub ??
-                            'One a day at most, and only when something in '
-                                'your own baseline moved',
-                        value: prefs.healthEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            healthEnabled: !prefs.healthEnabled))),
-                    SetRow.toggle(LucideIcons.watch, C.orange,
-                        l?.settingsBandAlertsRowTitle ?? 'Band alerts',
-                        sub: l?.settingsBandAlertsRowSub ??
-                            'Flat battery, on the charger, gone quiet',
-                        value: prefs.deviceEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            deviceEnabled: !prefs.deviceEnabled))),
-                    // On by default, unlike the reminders below: this exists to
-                    // catch a wake alarm that silently isn't going to fire, and
-                    // starting silent would defeat the point.
-                    SetRow.toggle(LucideIcons.alarmClock, C.red,
-                        l?.settingsAlarmLatchFailedRowTitle ??
-                            'Alarm not confirmed',
-                        sub: l?.settingsAlarmLatchFailedRowSub ??
-                            'Warn when the band never confirms an alarm this '
-                                'app just armed',
-                        value: prefs.alarmLatchFailedEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            alarmLatchFailedEnabled:
-                                !prefs.alarmLatchFailedEnabled))),
-                    // Also on by default, same reasoning: silent whenever an
-                    // alarm IS armed for tonight, so it only ever speaks up
-                    // about a real gap.
-                    SetRow.toggle(LucideIcons.moon, C.red,
-                        l?.settingsAlarmNightCheckRowTitle ??
-                            'No-alarm check-in',
-                        sub: l?.settingsAlarmNightCheckRowSub ??
-                            'A 7pm heads-up on any night with no wake alarm '
-                                'armed — silent otherwise',
-                        value: prefs.alarmNightCheckEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            alarmNightCheckEnabled:
-                                !prefs.alarmNightCheckEnabled))),
-                    // The low-battery threshold, only while band alerts are
-                    // on — an interval for a muted alert is furniture, same
-                    // rule as the water row below.
-                    if (prefs.deviceEnabled)
-                      SetRow(LucideIcons.batteryLow, C.orange,
-                          l?.settingsAlertMeAtRowTitle ?? 'Alert me at',
-                          sub: l?.settingsAlertMeAtRowSub ??
-                              'Warn when the band drops under this charge '
-                                  'level',
-                          value: '${prefs.batteryAlertPct}%',
-                          chevron: false,
-                          onTap: () => set(prefs.copyWith(
-                              batteryAlertPct:
-                                  _nextBatteryPct(prefs.batteryAlertPct)))),
-                    // The retained recovery-channel switch, now with a real
-                    // event behind it again: the morning "recovery is ready"
-                    // note. It was cut in the three-class cull and sat dead —
-                    // emitted, classified null, dropped.
-                    SetRow.toggle(LucideIcons.activity, C.green,
-                        l?.settingsRecoveryReadyRowTitle ?? 'Recovery ready',
-                        sub: l?.settingsRecoveryReadyRowSub ??
-                            'One note when your morning recovery score '
-                                'lands',
-                        value: prefs.recoveryEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            recoveryEnabled: !prefs.recoveryEnabled))),
-                    // Says what it DOES now: the finding is computed from the
-                    // week's own crossday rollup (medical flags first, then a
-                    // plainly-stated resting-HR drift), and most weeks still
-                    // say nothing — which is the point.
-                    SetRow.toggle(LucideIcons.calendarDays, C.purple,
-                        l?.settingsWeeklyLookbackRowTitle ??
-                            'Weekly lookback',
-                        sub: l?.settingsWeeklyLookbackRowSub ??
-                            'Sunday evening, but only for a week that '
-                                'actually found something. Most weeks are quiet',
-                        value: prefs.remindersEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            remindersEnabled: !prefs.remindersEnabled))),
-                    // The auto-detector's off switch, asked for twice (#102,
-                    // #149) and never built: the bouts were written, the
-                    // prompt was emitted, and nothing anywhere could stop
-                    // either. The sub-line says exactly what it stops,
-                    // because it does NOT stop the detection itself.
-                    SetRow.toggle(LucideIcons.radar, C.green,
-                        l?.settingsDetectedWorkoutsRowTitle ??
-                            'Detected workouts',
-                        sub: l?.settingsDetectedWorkoutsRowSub ??
-                            'Ask about efforts the band spotted that you did '
-                                'not start. Off hides the prompt and the review '
-                                'cards; the band goes on measuring either way',
-                        value: prefs.autoDetectEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            autoDetectEnabled: !prefs.autoDetectEnabled))),
-                    // WHOOP's behaviour: a detected effort is logged as an
-                    // activity on its own (marked Auto-detected) instead of
-                    // waiting to be confirmed. Delete one and it stays gone.
-                    StatefulBuilder(builder: (c, setRow) => SetRow.toggle(LucideIcons.listPlus, C.green,
-                        'Add detected workouts automatically',
-                        sub: 'Log efforts the band spotted as activities, '
-                            'marked Auto-detected, like WHOOP. Off leaves them '
-                            'as suggestions to confirm',
-                        value: Prefs.getBool(AppState.kAutoLogWorkoutsKey, true),
-                        onTap: () => setRow(() => Prefs.setBool(
-                            AppState.kAutoLogWorkoutsKey,
-                            !Prefs.getBool(AppState.kAutoLogWorkoutsKey, true))))),
-                    // Off by default, and it is the switch that lets the nudge
-                    // be scheduled at all — see
-                    // NotificationService.schedulableIds. It had none, so it
-                    // was refused there and had never once fired. Covers BOTH
-                    // sedentary surfaces: the OS-scheduled two-hour-still
-                    // one-shot, and the foreground desk-posture check (which
-                    // also buzzes the band when it fires).
-                    SetRow.toggle(LucideIcons.footprints, C.orange,
-                        l?.settingsMovementNudgeRowTitle ?? 'Movement nudge',
-                        sub: l?.settingsMovementNudgeRowSub ??
-                            'Nudges you after a still stretch — two hours '
-                                'with no movement at all, or 90 minutes in a '
-                                'desk posture. Phone notification plus a buzz '
-                                'on the band while it is connected',
-                        value: prefs.movementEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            movementEnabled: !prefs.movementEnabled))),
-                    // WHOOP's daily stress summary: one note in the evening
-                    // with the day's measured stress. Opt-in.
-                    SetRow.toggle(LucideIcons.brain, C.green, 'Daily stress summary',
-                        sub: 'One note after 8 pm with your time at high and '
-                            'medium stress today and its peak. Needs an hour '
-                            'of readings',
-                        value: prefs.stressSummaryEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            stressSummaryEnabled:
-                                !prefs.stressSummaryEnabled))),
-                    // The wind-down nudge. Silent until the Sleep Coach has
-                    // actually LEARNED a bedtime — the nudge's whole content
-                    // is that time, so there is no honest fallback.
-                    SetRow.toggle(LucideIcons.moonStar, C.indigo,
-                        l?.settingsWindDownRowTitle ?? 'Wind-down',
-                        sub: l?.settingsWindDownRowSub ??
-                            'A heads-up about 45 minutes before the bedtime '
-                                'learned from your own nights, kept clear of your '
-                                'quiet hours. Appears after about a week of wear',
-                        value: prefs.windDownEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            windDownEnabled: !prefs.windDownEnabled))),
-                    // The step-goal achievement's off switch. On by default:
-                    // once a day at most, and only on a real crossing.
-                    SetRow.toggle(LucideIcons.trophy, C.orange,
-                        l?.settingsStepGoalAlertsRowTitle ??
-                            'Step goal alerts',
-                        sub: l?.settingsStepGoalAlertsRowSub ??
-                            'Tells you once when today crosses your steps '
-                                'goal',
-                        value: prefs.stepGoalEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            stepGoalEnabled: !prefs.stepGoalEnabled))),
-                    // The one prompt whose time is not a guess: it is the
-                    // schedule already typed into the Medication tab. Only a
-                    // dose still due is armed, and the notification names no
-                    // drug — it lands on a lock screen in front of whoever is
-                    // in the room.
-                    SetRow.toggle(LucideIcons.pill, C.blue,
-                        l?.settingsMedicationRemindersRowTitle ??
-                            'Medication reminders',
-                        sub: l?.settingsMedicationRemindersRowSub ??
-                            'One notification per scheduled dose, at the '
-                                'times you entered — with a buzz on the band if '
-                                'it is connected. Nothing is sent for a dose '
-                                'already marked taken or skipped',
-                        value: prefs.medsEnabled,
-                        onTap: () =>
-                            set(prefs.copyWith(medsEnabled: !prefs.medsEnabled))),
-                    // ONE prompt for the whole journal, not one per field —
-                    // mood, energy, stress and the rest are all the same
-                    // screen, so five rows would be five interruptions for one
-                    // minute of typing.
-                    SetRow.toggle(LucideIcons.notebookPen, C.purple,
-                        l?.settingsDailyCheckInRowTitle ?? 'Daily check-in',
-                        sub: l?.settingsDailyCheckInRowSub ??
-                            'One prompt in the evening to write the day — '
-                                'mood, energy, stress. Skipped once the day '
-                                'already has a rating in it',
-                        value: prefs.checkInEnabled,
-                        onTap: () => set(prefs.copyWith(
-                            checkInEnabled: !prefs.checkInEnabled))),
-                    // A prompt to log, not a reading. The app measures no
-                    // hydration and this row may never imply it does.
-                    SetRow.toggle(LucideIcons.glassWater, C.teal,
-                        l?.settingsWaterReminderRowTitle ?? 'Water reminder',
-                        sub: l?.settingsWaterReminderRowSub ??
-                            'A buzz on the strap and a notification on your '
-                                'phone through your waking hours, to remind you to '
-                                'log a drink. Nothing is measured either way',
-                        value: prefs.waterEnabled,
-                        onTap: () => set(
-                            prefs.copyWith(waterEnabled: !prefs.waterEnabled))),
-                    // only while it's on — the group is dense enough, and an
-                    // interval for a reminder nobody armed is furniture.
-                    if (prefs.waterEnabled)
-                      SetRow(LucideIcons.timer, C.teal,
-                          l?.settingsRemindMeEveryRowTitle ??
-                              'Remind me every',
-                          value: _everyLabel(prefs.waterIntervalMin),
-                          chevron: false,
-                          onTap: () => set(prefs.copyWith(
-                              waterIntervalMin:
-                                  _nextEvery(prefs.waterIntervalMin)))),
-                  ]),
-                  if (relaySupported)
-                    settingsGroup(c, l?.settingsGroupTheStrap ?? 'The strap', [
-                      // The other direction: not what this app sends you, but
-                      // what your phone's apps make the band do. The permission
-                      // for it has been in the manifest all along with nothing
-                      // in the app that could reach it.
-                      SetRow(LucideIcons.bellRing, C.purple,
-                          l?.settingsBuzzOnAppNotificationsRowTitle ??
-                              'Buzz on app notifications',
-                          sub: l?.settingsBuzzOnAppNotificationsRowSub ??
-                              'Pick which phone apps make the strap buzz',
-                          onTap: () => goto(c, const BandNotifications())),
-                    ]),
-                  settingsGroup(c, l?.settingsGroupQuietHours ?? 'Quiet hours', [
-                    SetRow.toggle(LucideIcons.moon, C.indigo,
-                        l?.settingsQuietHoursRowTitle ?? 'Quiet hours',
-                        sub: l?.settingsQuietHoursRowSub ??
-                            'Nothing buzzes inside this window',
-                        value: prefs.quietEnabled,
-                        onTap: () => set(
-                            prefs.copyWith(quietEnabled: !prefs.quietEnabled))),
-                    SetRow(LucideIcons.sunset, C.blue,
-                        l?.settingsQuietHoursStartsRowTitle ?? 'Starts',
-                        value: _hhmm(prefs.quietStartMin),
-                        chevron: false,
-                        onTap: () async {
-                          final v = await _pickMinute(c, prefs.quietStartMin);
-                          if (v != null) set(prefs.copyWith(quietStartMin: v));
-                        }),
-                    SetRow(LucideIcons.sunrise, C.yellow,
-                        l?.settingsQuietHoursEndsRowTitle ?? 'Ends',
-                        value: _hhmm(prefs.quietEndMin),
-                        chevron: false,
-                        onTap: () async {
-                          final v = await _pickMinute(c, prefs.quietEndMin);
-                          if (v != null) set(prefs.copyWith(quietEndMin: v));
-                        }),
-                    SetRow.toggle(LucideIcons.triangleAlert, C.red,
-                        l?.settingsHealthExceptionsBreakThroughRowTitle ??
-                            'Health exceptions break through',
-                        value: prefs.criticalOverridesQuiet,
-                        onTap: () => set(prefs.copyWith(
-                            criticalOverridesQuiet:
-                                !prefs.criticalOverridesQuiet))),
-                  ]),
-                ],
-                const SizedBox(height: S.x3),
-                StatusCard(
-                  l?.settingsAlarmNotOnListTitle ??
-                      'The alarm is not on this list',
-                  l?.settingsAlarmNotOnListBody ??
-                      'Cancel it on the Alarm screen instead.',
-                  icon: LucideIcons.alarmClock,
-                ),
-              ],
+      body: KoopPageBody(
+        title: l?.settingsNotificationsNavTitle ?? 'Notifications',
+        subtitle: l?.settingsNotificationsNavSub ??
+            'WHAT MAY INTERRUPT YOU',
+        children: [
+          if (!granted)
+            StatusCard(
+              l?.settingsNotificationsOffSystemTitle ??
+                  'Notifications are off at the system level',
+              l?.settingsNotificationsOffSystemBody ??
+                  'Nothing below can reach you until the OS lets it.',
+              fix: l?.settingsTurnThemOn ?? 'Turn them on',
+              icon: LucideIcons.bellOff,
+              onFix: onRequestPermission,
             ),
+          if (loaded) ...[
+            settingsGroup(
+                c,
+                l?.settingsGroupManageNotifications ??
+                    'Manage notifications', [
+              SetRow.toggle(LucideIcons.heartPulse, C.red,
+                  l?.settingsHealthExceptionsRowTitle ??
+                      'Health exceptions',
+                  sub: l?.settingsHealthExceptionsRowSub ??
+                      'One a day at most, and only when something in '
+                          'your own baseline moved',
+                  value: prefs.healthEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      healthEnabled: !prefs.healthEnabled))),
+              SetRow.toggle(LucideIcons.watch, C.orange,
+                  l?.settingsBandAlertsRowTitle ?? 'Band alerts',
+                  sub: l?.settingsBandAlertsRowSub ??
+                      'Flat battery, on the charger, gone quiet',
+                  value: prefs.deviceEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      deviceEnabled: !prefs.deviceEnabled))),
+              // On by default, unlike the reminders below: this exists to
+              // catch a wake alarm that silently isn't going to fire, and
+              // starting silent would defeat the point.
+              SetRow.toggle(LucideIcons.alarmClock, C.red,
+                  l?.settingsAlarmLatchFailedRowTitle ??
+                      'Alarm not confirmed',
+                  sub: l?.settingsAlarmLatchFailedRowSub ??
+                      'Warn when the band never confirms an alarm this '
+                          'app just armed',
+                  value: prefs.alarmLatchFailedEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      alarmLatchFailedEnabled:
+                          !prefs.alarmLatchFailedEnabled))),
+              // Also on by default, same reasoning: silent whenever an
+              // alarm IS armed for tonight, so it only ever speaks up
+              // about a real gap.
+              SetRow.toggle(LucideIcons.moon, C.red,
+                  l?.settingsAlarmNightCheckRowTitle ??
+                      'No-alarm check-in',
+                  sub: l?.settingsAlarmNightCheckRowSub ??
+                      'A 7pm heads-up on any night with no wake alarm '
+                          'armed — silent otherwise',
+                  value: prefs.alarmNightCheckEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      alarmNightCheckEnabled:
+                          !prefs.alarmNightCheckEnabled))),
+              // The low-battery threshold, only while band alerts are
+              // on — an interval for a muted alert is furniture, same
+              // rule as the water row below.
+              if (prefs.deviceEnabled)
+                SetRow(LucideIcons.batteryLow, C.orange,
+                    l?.settingsAlertMeAtRowTitle ?? 'Alert me at',
+                    sub: l?.settingsAlertMeAtRowSub ??
+                        'Warn when the band drops under this charge '
+                            'level',
+                    value: '${prefs.batteryAlertPct}%',
+                    chevron: false,
+                    onTap: () => set(prefs.copyWith(
+                        batteryAlertPct:
+                            _nextBatteryPct(prefs.batteryAlertPct)))),
+              // The retained recovery-channel switch, now with a real
+              // event behind it again: the morning "recovery is ready"
+              // note. It was cut in the three-class cull and sat dead —
+              // emitted, classified null, dropped.
+              SetRow.toggle(LucideIcons.activity, C.green,
+                  l?.settingsRecoveryReadyRowTitle ?? 'Recovery ready',
+                  sub: l?.settingsRecoveryReadyRowSub ??
+                      'One note when your morning recovery score '
+                          'lands',
+                  value: prefs.recoveryEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      recoveryEnabled: !prefs.recoveryEnabled))),
+              // Says what it DOES now: the finding is computed from the
+              // week's own crossday rollup (medical flags first, then a
+              // plainly-stated resting-HR drift), and most weeks still
+              // say nothing — which is the point.
+              SetRow.toggle(LucideIcons.calendarDays, C.purple,
+                  l?.settingsWeeklyLookbackRowTitle ??
+                      'Weekly lookback',
+                  sub: l?.settingsWeeklyLookbackRowSub ??
+                      'Sunday evening, but only for a week that '
+                          'actually found something. Most weeks are quiet',
+                  value: prefs.remindersEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      remindersEnabled: !prefs.remindersEnabled))),
+              // The auto-detector's off switch, asked for twice (#102,
+              // #149) and never built: the bouts were written, the
+              // prompt was emitted, and nothing anywhere could stop
+              // either. The sub-line says exactly what it stops,
+              // because it does NOT stop the detection itself.
+              SetRow.toggle(LucideIcons.radar, C.green,
+                  l?.settingsDetectedWorkoutsRowTitle ??
+                      'Detected workouts',
+                  sub: l?.settingsDetectedWorkoutsRowSub ??
+                      'Ask about efforts the band spotted that you did '
+                          'not start. Off hides the prompt and the review '
+                          'cards; the band goes on measuring either way',
+                  value: prefs.autoDetectEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      autoDetectEnabled: !prefs.autoDetectEnabled))),
+              // WHOOP's behaviour: a detected effort is logged as an
+              // activity on its own (marked Auto-detected) instead of
+              // waiting to be confirmed. Delete one and it stays gone.
+              StatefulBuilder(builder: (c, setRow) => SetRow.toggle(LucideIcons.listPlus, C.green,
+                  'Add detected workouts automatically',
+                  sub: 'Log efforts the band spotted as activities, '
+                      'marked Auto-detected, like WHOOP. Off leaves them '
+                      'as suggestions to confirm',
+                  value: Prefs.getBool(AppState.kAutoLogWorkoutsKey, true),
+                  onTap: () => setRow(() => Prefs.setBool(
+                      AppState.kAutoLogWorkoutsKey,
+                      !Prefs.getBool(AppState.kAutoLogWorkoutsKey, true))))),
+              // Off by default, and it is the switch that lets the nudge
+              // be scheduled at all — see
+              // NotificationService.schedulableIds. It had none, so it
+              // was refused there and had never once fired. Covers BOTH
+              // sedentary surfaces: the OS-scheduled two-hour-still
+              // one-shot, and the foreground desk-posture check (which
+              // also buzzes the band when it fires).
+              SetRow.toggle(LucideIcons.footprints, C.orange,
+                  l?.settingsMovementNudgeRowTitle ?? 'Movement nudge',
+                  sub: l?.settingsMovementNudgeRowSub ??
+                      'Nudges you after a still stretch — two hours '
+                          'with no movement at all, or 90 minutes in a '
+                          'desk posture. Phone notification plus a buzz '
+                          'on the band while it is connected',
+                  value: prefs.movementEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      movementEnabled: !prefs.movementEnabled))),
+              // WHOOP's daily stress summary: one note in the evening
+              // with the day's measured stress. Opt-in.
+              SetRow.toggle(LucideIcons.brain, C.green, 'Daily stress summary',
+                  sub: 'One note after 8 pm with your time at high and '
+                      'medium stress today and its peak. Needs an hour '
+                      'of readings',
+                  value: prefs.stressSummaryEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      stressSummaryEnabled:
+                          !prefs.stressSummaryEnabled))),
+              // The wind-down nudge. Silent until the Sleep Coach has
+              // actually LEARNED a bedtime — the nudge's whole content
+              // is that time, so there is no honest fallback.
+              SetRow.toggle(LucideIcons.moonStar, C.indigo,
+                  l?.settingsWindDownRowTitle ?? 'Wind-down',
+                  sub: l?.settingsWindDownRowSub ??
+                      'A heads-up about 45 minutes before the bedtime '
+                          'learned from your own nights, kept clear of your '
+                          'quiet hours. Appears after about a week of wear',
+                  value: prefs.windDownEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      windDownEnabled: !prefs.windDownEnabled))),
+              // The step-goal achievement's off switch. On by default:
+              // once a day at most, and only on a real crossing.
+              SetRow.toggle(LucideIcons.trophy, C.orange,
+                  l?.settingsStepGoalAlertsRowTitle ??
+                      'Step goal alerts',
+                  sub: l?.settingsStepGoalAlertsRowSub ??
+                      'Tells you once when today crosses your steps '
+                          'goal',
+                  value: prefs.stepGoalEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      stepGoalEnabled: !prefs.stepGoalEnabled))),
+              // The one prompt whose time is not a guess: it is the
+              // schedule already typed into the Medication tab. Only a
+              // dose still due is armed, and the notification names no
+              // drug — it lands on a lock screen in front of whoever is
+              // in the room.
+              SetRow.toggle(LucideIcons.pill, C.blue,
+                  l?.settingsMedicationRemindersRowTitle ??
+                      'Medication reminders',
+                  sub: l?.settingsMedicationRemindersRowSub ??
+                      'One notification per scheduled dose, at the '
+                          'times you entered — with a buzz on the band if '
+                          'it is connected. Nothing is sent for a dose '
+                          'already marked taken or skipped',
+                  value: prefs.medsEnabled,
+                  onTap: () =>
+                      set(prefs.copyWith(medsEnabled: !prefs.medsEnabled))),
+              // ONE prompt for the whole journal, not one per field —
+              // mood, energy, stress and the rest are all the same
+              // screen, so five rows would be five interruptions for one
+              // minute of typing.
+              SetRow.toggle(LucideIcons.notebookPen, C.purple,
+                  l?.settingsDailyCheckInRowTitle ?? 'Daily check-in',
+                  sub: l?.settingsDailyCheckInRowSub ??
+                      'One prompt in the evening to write the day — '
+                          'mood, energy, stress. Skipped once the day '
+                          'already has a rating in it',
+                  value: prefs.checkInEnabled,
+                  onTap: () => set(prefs.copyWith(
+                      checkInEnabled: !prefs.checkInEnabled))),
+              // A prompt to log, not a reading. The app measures no
+              // hydration and this row may never imply it does.
+              SetRow.toggle(LucideIcons.glassWater, C.teal,
+                  l?.settingsWaterReminderRowTitle ?? 'Water reminder',
+                  sub: l?.settingsWaterReminderRowSub ??
+                      'A buzz on the strap and a notification on your '
+                          'phone through your waking hours, to remind you to '
+                          'log a drink. Nothing is measured either way',
+                  value: prefs.waterEnabled,
+                  onTap: () => set(
+                      prefs.copyWith(waterEnabled: !prefs.waterEnabled))),
+              // only while it's on — the group is dense enough, and an
+              // interval for a reminder nobody armed is furniture.
+              if (prefs.waterEnabled)
+                SetRow(LucideIcons.timer, C.teal,
+                    l?.settingsRemindMeEveryRowTitle ??
+                        'Remind me every',
+                    value: _everyLabel(prefs.waterIntervalMin),
+                    chevron: false,
+                    onTap: () => set(prefs.copyWith(
+                        waterIntervalMin:
+                            _nextEvery(prefs.waterIntervalMin)))),
+            ]),
+            if (relaySupported)
+              settingsGroup(c, l?.settingsGroupTheStrap ?? 'The strap', [
+                // The other direction: not what this app sends you, but
+                // what your phone's apps make the band do. The permission
+                // for it has been in the manifest all along with nothing
+                // in the app that could reach it.
+                SetRow(LucideIcons.bellRing, C.purple,
+                    l?.settingsBuzzOnAppNotificationsRowTitle ??
+                        'Buzz on app notifications',
+                    sub: l?.settingsBuzzOnAppNotificationsRowSub ??
+                        'Pick which phone apps make the strap buzz',
+                    onTap: () => goto(c, const BandNotifications())),
+              ]),
+            settingsGroup(c, l?.settingsGroupQuietHours ?? 'Quiet hours', [
+              SetRow.toggle(LucideIcons.moon, C.indigo,
+                  l?.settingsQuietHoursRowTitle ?? 'Quiet hours',
+                  sub: l?.settingsQuietHoursRowSub ??
+                      'Nothing buzzes inside this window',
+                  value: prefs.quietEnabled,
+                  onTap: () => set(
+                      prefs.copyWith(quietEnabled: !prefs.quietEnabled))),
+              SetRow(LucideIcons.sunset, C.blue,
+                  l?.settingsQuietHoursStartsRowTitle ?? 'Starts',
+                  value: _hhmm(prefs.quietStartMin),
+                  chevron: false,
+                  onTap: () async {
+                    final v = await _pickMinute(c, prefs.quietStartMin);
+                    if (v != null) set(prefs.copyWith(quietStartMin: v));
+                  }),
+              SetRow(LucideIcons.sunrise, C.yellow,
+                  l?.settingsQuietHoursEndsRowTitle ?? 'Ends',
+                  value: _hhmm(prefs.quietEndMin),
+                  chevron: false,
+                  onTap: () async {
+                    final v = await _pickMinute(c, prefs.quietEndMin);
+                    if (v != null) set(prefs.copyWith(quietEndMin: v));
+                  }),
+              SetRow.toggle(LucideIcons.triangleAlert, C.red,
+                  l?.settingsHealthExceptionsBreakThroughRowTitle ??
+                      'Health exceptions break through',
+                  value: prefs.criticalOverridesQuiet,
+                  onTap: () => set(prefs.copyWith(
+                      criticalOverridesQuiet:
+                          !prefs.criticalOverridesQuiet))),
+            ]),
+          ],
+          const SizedBox(height: S.x3),
+          StatusCard(
+            l?.settingsAlarmNotOnListTitle ??
+                'The alarm is not on this list',
+            l?.settingsAlarmNotOnListBody ??
+                'Cancel it on the Alarm screen instead.',
+            icon: LucideIcons.alarmClock,
           ),
-        ]),
+        ],
       ),
     );
   }
@@ -1550,77 +1528,67 @@ class _EditProfileViewState extends State<EditProfileView> {
     final l = AppLocalizations.of(c);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.settingsEditProfileNavTitle ?? 'Edit profile',
-                trailing: Pressable(
-                  semanticLabel: l?.actionSave ?? 'Save',
-                  onTap: _save,
-                  child: Text(l?.actionSave ?? 'Save',
-                      style: F.body.copyWith(
-                          color: p.on(C.green), fontWeight: FontWeight.w600)),
-                )),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                _text(c, _name, l?.settingsNameFieldLabel ?? 'NAME',
-                    TextInputType.name),
-                const SizedBox(height: S.x4),
-                Text(l?.settingsSexFieldLabel ?? 'SEX',
-                    style: F.over.copyWith(color: p.ink3)),
-                const SizedBox(height: S.x2),
-                Wrap(spacing: S.x2, runSpacing: S.x2, children: [
-                  for (final (key, label) in [
-                    ('m', l?.settingsSexMale ?? 'Male'),
-                    ('f', l?.settingsSexFemale ?? 'Female'),
-                    ('other', l?.settingsSexPreferNotToSay ?? 'Prefer not to say'),
-                  ])
-                    Pressable(
-                      onTap: () => setState(() => _sex = key),
-                      semanticLabel: label,
-                      child: Container(
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: S.x4, vertical: S.x2),
-                        decoration: BoxDecoration(
-                          color: _sex == key ? p.wash(C.green) : p.card,
-                          borderRadius: R.rPill,
-                          border: Border.all(
-                              color: _sex == key ? p.on(C.green) : p.line),
-                        ),
-                        child: Text(label,
-                            style: F.cap.copyWith(
-                                color: _sex == key ? p.on(C.green) : p.ink2)),
-                      ),
-                    ),
-                ]),
-                const SizedBox(height: S.x4),
-                _text(c, _age, l?.settingsAgeYearsFieldLabel ?? 'AGE (YEARS)',
-                    TextInputType.number),
-                const SizedBox(height: S.x4),
-                _text(c, _height, _u.heightLabel.toUpperCase(),
-                    TextInputType.number),
-                const SizedBox(height: S.x4),
-                _text(c, _weight, _u.weightLabel.toUpperCase(),
-                    TextInputType.number),
-                ..._importBlock(p, c),
-                const SizedBox(height: S.x6),
-                StatusCard(
-                  l?.settingsFourFieldsTitle ?? 'These four change your numbers',
-                  l?.settingsFourFieldsBody ??
-                      'They feed heart-rate zones, calorie estimates and training '
-                          'load. Clear one and only the metrics that need it stay '
-                          'unavailable.',
-                  icon: LucideIcons.info,
+      body: KoopPageBody(
+        title: l?.settingsEditProfileNavTitle ?? 'Edit profile',
+        trailing: Pressable(
+          semanticLabel: l?.actionSave ?? 'Save',
+          onTap: _save,
+          child: Text(l?.actionSave ?? 'Save',
+              style: F.body.copyWith(
+                  color: p.on(C.green), fontWeight: FontWeight.w600)),
+        ),
+        children: [
+          _text(c, _name, l?.settingsNameFieldLabel ?? 'NAME',
+              TextInputType.name),
+          const SizedBox(height: S.x4),
+          Text(l?.settingsSexFieldLabel ?? 'SEX',
+              style: F.over.copyWith(color: p.ink3)),
+          const SizedBox(height: S.x2),
+          Wrap(spacing: S.x2, runSpacing: S.x2, children: [
+            for (final (key, label) in [
+              ('m', l?.settingsSexMale ?? 'Male'),
+              ('f', l?.settingsSexFemale ?? 'Female'),
+              ('other', l?.settingsSexPreferNotToSay ?? 'Prefer not to say'),
+            ])
+              Pressable(
+                onTap: () => setState(() => _sex = key),
+                semanticLabel: label,
+                child: Container(
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: S.x4, vertical: S.x2),
+                  decoration: BoxDecoration(
+                    color: _sex == key ? p.wash(C.green) : p.card,
+                    borderRadius: R.rPill,
+                    border: Border.all(
+                        color: _sex == key ? p.on(C.green) : p.line),
+                  ),
+                  child: Text(label,
+                      style: F.cap.copyWith(
+                          color: _sex == key ? p.on(C.green) : p.ink2)),
                 ),
-              ],
-            ),
+              ),
+          ]),
+          const SizedBox(height: S.x4),
+          _text(c, _age, l?.settingsAgeYearsFieldLabel ?? 'AGE (YEARS)',
+              TextInputType.number),
+          const SizedBox(height: S.x4),
+          _text(c, _height, _u.heightLabel.toUpperCase(),
+              TextInputType.number),
+          const SizedBox(height: S.x4),
+          _text(c, _weight, _u.weightLabel.toUpperCase(),
+              TextInputType.number),
+          ..._importBlock(p, c),
+          const SizedBox(height: S.x6),
+          StatusCard(
+            l?.settingsFourFieldsTitle ?? 'These four change your numbers',
+            l?.settingsFourFieldsBody ??
+                'They feed heart-rate zones, calorie estimates and training '
+                    'load. Clear one and only the metrics that need it stay '
+                    'unavailable.',
+            icon: LucideIcons.info,
           ),
-        ]),
+        ],
       ),
     );
   }
@@ -1746,123 +1714,113 @@ class _AutomationSettingsState extends State<AutomationSettings> {
     final token = _token;
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.settingsAutomationNavTitle ?? 'Automation'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                Section(
-                  l?.settingsSyncFinishesSectionTitle ??
-                      'When a sync finishes',
-                  Surface(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            android
-                                ? (l?.settingsSyncFinishesAndroidBody ??
-                                    'The app broadcasts an intent your automation '
-                                        'app can start a profile on. Filter on the '
-                                        'action below; it carries how many records '
-                                        'landed and when, at most one a minute.')
-                                : (l?.settingsSyncFinishesIosBody ??
-                                    'iOS cannot do this. A Shortcuts personal '
-                                        'automation can only trigger on Apple’s '
-                                        'own fixed list of events, and no app can '
-                                        'add one — so nothing here can start a '
-                                        'shortcut for you. Android gets it; this '
-                                        'is a platform limit, not a setting.'),
-                            style: F.body.copyWith(color: p.ink2, height: 1.4),
-                          ),
-                          if (android) ...[
-                            const SizedBox(height: S.x3),
-                            SelectableText(
-                              'wtf.openstrap.openstrap_edge.SYNC_COMPLETE',
-                              style: F.cap.copyWith(color: p.ink),
-                            ),
-                            const SizedBox(height: S.x1),
-                            Text(
-                                l?.settingsSyncFinishesExtras ??
-                                    'Extras: records (int), at (unix seconds)',
-                                style: F.over.copyWith(color: p.ink3)),
-                          ],
-                        ]),
-                  ),
-                ),
-                const SizedBox(height: S.x5),
-                Section(
-                  l?.settingsNeverSendSectionTitle ?? 'What it will never send',
-                  Surface(
-                    child: Text(
-                      l?.settingsNeverSendBody ??
-                          'No readiness, no strain, no sleep score — on either '
-                              'platform. A number this app would have shown as absent, '
-                              'with a reason attached, becomes a bare zero the moment '
-                              'it leaves. Facts about the sync go out; measurements do '
-                              'not.',
-                      style: F.body,
+      body: KoopPageBody(
+        title: l?.settingsAutomationNavTitle ?? 'Automation',
+        children: [
+          Section(
+            l?.settingsSyncFinishesSectionTitle ??
+                'When a sync finishes',
+            Surface(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      android
+                          ? (l?.settingsSyncFinishesAndroidBody ??
+                              'The app broadcasts an intent your automation '
+                                  'app can start a profile on. Filter on the '
+                                  'action below; it carries how many records '
+                                  'landed and when, at most one a minute.')
+                          : (l?.settingsSyncFinishesIosBody ??
+                              'iOS cannot do this. A Shortcuts personal '
+                                  'automation can only trigger on Apple’s '
+                                  'own fixed list of events, and no app can '
+                                  'add one — so nothing here can start a '
+                                  'shortcut for you. Android gets it; this '
+                                  'is a platform limit, not a setting.'),
+                      style: F.body.copyWith(color: p.ink2, height: 1.4),
                     ),
-                  ),
-                ),
-                const SizedBox(height: S.x5),
-                Section(
-                  l?.settingsBuzzFromShortcutSectionTitle ??
-                      'Buzzing the band from a shortcut',
-                  Surface(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            android
-                                ? (l?.settingsBuzzFromShortcutAndroidBody ??
-                                    'Send '
-                                        'wtf.openstrap.openstrap_edge.BUZZ_STRAP '
-                                        'with this token as the “token” string '
-                                        'extra. Without it any app on the phone '
-                                        'could buzz your band.')
-                                : (l?.settingsBuzzFromShortcutIosBody ??
-                                    'This direction works on iOS: a shortcut you '
-                                        'run yourself can reach the app. What it '
-                                        'cannot do is run itself when the band '
-                                        'syncs.'),
-                            style: F.body.copyWith(color: p.ink2, height: 1.4),
-                          ),
-                          if (android) ...[
-                            const SizedBox(height: S.x4),
-                            if (token == null)
-                              Text(
-                                  l?.settingsNoTokenYet ??
-                                      'No token yet — reopen this screen.',
-                                  style: F.cap.copyWith(color: p.ink3))
-                            else ...[
-                              SelectableText(token,
-                                  style: F.cap.copyWith(color: p.ink)),
-                              const SizedBox(height: S.x3),
-                              BigButton(
-                                  _copied
-                                      ? (l?.settingsCopied ?? 'Copied')
-                                      : (l?.settingsCopyTheToken ??
-                                          'Copy the token'),
-                                  icon: _copied
-                                      ? LucideIcons.check
-                                      : LucideIcons.copy,
-                                  color: C.indigo,
-                                  soft: true,
-                                  onTap: _copy),
-                            ],
-                          ],
-                        ]),
-                  ),
-                ),
-              ],
+                    if (android) ...[
+                      const SizedBox(height: S.x3),
+                      SelectableText(
+                        'wtf.openstrap.openstrap_edge.SYNC_COMPLETE',
+                        style: F.cap.copyWith(color: p.ink),
+                      ),
+                      const SizedBox(height: S.x1),
+                      Text(
+                          l?.settingsSyncFinishesExtras ??
+                              'Extras: records (int), at (unix seconds)',
+                          style: F.over.copyWith(color: p.ink3)),
+                    ],
+                  ]),
             ),
           ),
-        ]),
+          const SizedBox(height: S.x5),
+          Section(
+            l?.settingsNeverSendSectionTitle ?? 'What it will never send',
+            Surface(
+              child: Text(
+                l?.settingsNeverSendBody ??
+                    'No readiness, no strain, no sleep score — on either '
+                        'platform. A number this app would have shown as absent, '
+                        'with a reason attached, becomes a bare zero the moment '
+                        'it leaves. Facts about the sync go out; measurements do '
+                        'not.',
+                style: F.body,
+              ),
+            ),
+          ),
+          const SizedBox(height: S.x5),
+          Section(
+            l?.settingsBuzzFromShortcutSectionTitle ??
+                'Buzzing the band from a shortcut',
+            Surface(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      android
+                          ? (l?.settingsBuzzFromShortcutAndroidBody ??
+                              'Send '
+                                  'wtf.openstrap.openstrap_edge.BUZZ_STRAP '
+                                  'with this token as the “token” string '
+                                  'extra. Without it any app on the phone '
+                                  'could buzz your band.')
+                          : (l?.settingsBuzzFromShortcutIosBody ??
+                              'This direction works on iOS: a shortcut you '
+                                  'run yourself can reach the app. What it '
+                                  'cannot do is run itself when the band '
+                                  'syncs.'),
+                      style: F.body.copyWith(color: p.ink2, height: 1.4),
+                    ),
+                    if (android) ...[
+                      const SizedBox(height: S.x4),
+                      if (token == null)
+                        Text(
+                            l?.settingsNoTokenYet ??
+                                'No token yet — reopen this screen.',
+                            style: F.cap.copyWith(color: p.ink3))
+                      else ...[
+                        SelectableText(token,
+                            style: F.cap.copyWith(color: p.ink)),
+                        const SizedBox(height: S.x3),
+                        BigButton(
+                            _copied
+                                ? (l?.settingsCopied ?? 'Copied')
+                                : (l?.settingsCopyTheToken ??
+                                    'Copy the token'),
+                            icon: _copied
+                                ? LucideIcons.check
+                                : LucideIcons.copy,
+                            color: C.indigo,
+                            soft: true,
+                            onTap: _copy),
+                      ],
+                    ],
+                  ]),
+            ),
+          ),
+        ],
       ),
     );
   }

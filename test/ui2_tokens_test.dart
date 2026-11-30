@@ -195,6 +195,8 @@ void main() {
 const _notComponents = {
   // shell and routing
   'AppShell', 'Domain', 'GalleryScreen',
+  // The full page frame owns the scroll viewport and route controls.
+  'KoopPageBody',
   // The shell's More tab: a list of doors that switches tabs through the
   // ShellScope, so it has no meaning outside a live shell.
   'MoreScreen',
@@ -248,6 +250,8 @@ const _notComponents = {
   // permission on tap — a gallery case would either mock all of that or
   // trigger a real health-store prompt from a screenshot sweep.
   'PhoneImport', 'AutomationSettings',
+  // A complete form with photo selection and account-dependent Drive actions.
+  'ReportIssueScreen',
   // The second-sensor pairing route. A Scaffold that owns a BLE scan, reads
   // the `device` table and asks CoreBluetooth whether AccessorySetupKit has
   // provisioned anything — a gallery case would be a photograph of a fixture,

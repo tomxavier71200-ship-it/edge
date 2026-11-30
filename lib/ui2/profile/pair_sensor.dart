@@ -277,102 +277,92 @@ class PairSensorView extends StatelessWidget {
     final busy = busyRemoteId != null;
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.pairSensorAddASensor ?? 'Add a sensor',
-                sub: entryLabel),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                if (paired != null) ..._pairedSection(c, paired!),
-                Section(
-                  paired == null
-                      ? (l?.pairSensorWhatThisAdds ?? 'What this adds')
-                      : (l?.pairSensorPairAnother ?? 'Pair another'),
-                  Surface(
-                    child: Text(
-                      l?.pairSensorExplainer ??
-                          'A sensor is used only while a workout is running, and '
-                              'only for heart rate and beat timing. It does not '
-                              'replace your band, it is never used overnight, and '
-                              'nothing it records feeds a score yet — its readings are '
-                              'stored and shown, and that is all.',
-                      style: F.cap.copyWith(color: p.ink3, height: 1.5),
-                    ),
-                  ),
-                ),
-                if (heldBack != null) ...[
-                  const SizedBox(height: S.x4),
-                  StatusCard(
-                    l?.pairSensorSearchWouldHideSheet ??
-                        'Searching would hide the system pairing sheet',
-                    heldBack!,
-                    fix: l?.pairSensorSearchAnyway ?? 'Search anyway',
-                    icon: LucideIcons.triangleAlert,
-                    onFix: busy ? null : onScan,
-                  ),
-                ] else ...[
-                  const SizedBox(height: S.x6),
-                  BigButton(
-                    scanning
-                        ? (l?.pairSensorSearching ?? 'Searching…')
-                        : (l?.pairSensorSearchForSensors ?? 'Search for sensors'),
-                    icon: LucideIcons.bluetooth,
-                    color: C.blue,
-                    onTap: scanning || busy ? null : onScan,
-                  ),
-                ],
-                if (problem != null) ...[
-                  const SizedBox(height: S.x4),
-                  StatusCard(
-                    l?.pairSensorThatDidNotWork ?? 'That did not work',
-                    problem!,
-                    icon: LucideIcons.circleAlert,
-                  ),
-                ],
-                if (candidates.isNotEmpty)
-                  Section(
-                    l?.pairSensorInRange ?? 'In range',
-                    Surface(
-                      pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                      child: Column(children: [
-                        for (var i = 0; i < candidates.length; i++) ...[
-                          _candidateRow(c, candidates[i], busy),
-                          if (i < candidates.length - 1)
-                            Divider(color: p.line, height: 1),
-                        ],
-                      ]),
-                    ),
-                  )
-                else if (scanning)
-                  Padding(
-                    padding: const EdgeInsets.only(top: S.x6),
-                    child: Center(
-                      child: NoData(
-                          message: l?.pairSensorListeningForSensors ??
-                              'Listening for sensors…'),
-                    ),
-                  )
-                else if (heldBack == null && problem == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: S.x6),
-                    child: StatusCard(
-                      l?.pairSensorNothingFoundYet ?? 'Nothing found yet',
-                      l?.pairSensorNothingFoundBody ??
-                          'A sensor answers a search only while it is awake, worn '
-                              'or damp, and not already connected to another phone '
-                              'or app.',
-                      icon: LucideIcons.searchX,
-                    ),
-                  ),
-              ],
+      body: KoopPageBody(
+        title: l?.pairSensorAddASensor ?? 'Add a sensor',
+        subtitle: entryLabel,
+        children: [
+          if (paired != null) ..._pairedSection(c, paired!),
+          Section(
+            paired == null
+                ? (l?.pairSensorWhatThisAdds ?? 'What this adds')
+                : (l?.pairSensorPairAnother ?? 'Pair another'),
+            Surface(
+              child: Text(
+                l?.pairSensorExplainer ??
+                    'A sensor is used only while a workout is running, and '
+                        'only for heart rate and beat timing. It does not '
+                        'replace your band, it is never used overnight, and '
+                        'nothing it records feeds a score yet — its readings are '
+                        'stored and shown, and that is all.',
+                style: F.cap.copyWith(color: p.ink3, height: 1.5),
+              ),
             ),
           ),
-        ]),
+          if (heldBack != null) ...[
+            const SizedBox(height: S.x4),
+            StatusCard(
+              l?.pairSensorSearchWouldHideSheet ??
+                  'Searching would hide the system pairing sheet',
+              heldBack!,
+              fix: l?.pairSensorSearchAnyway ?? 'Search anyway',
+              icon: LucideIcons.triangleAlert,
+              onFix: busy ? null : onScan,
+            ),
+          ] else ...[
+            const SizedBox(height: S.x6),
+            BigButton(
+              scanning
+                  ? (l?.pairSensorSearching ?? 'Searching…')
+                  : (l?.pairSensorSearchForSensors ?? 'Search for sensors'),
+              icon: LucideIcons.bluetooth,
+              color: C.blue,
+              onTap: scanning || busy ? null : onScan,
+            ),
+          ],
+          if (problem != null) ...[
+            const SizedBox(height: S.x4),
+            StatusCard(
+              l?.pairSensorThatDidNotWork ?? 'That did not work',
+              problem!,
+              icon: LucideIcons.circleAlert,
+            ),
+          ],
+          if (candidates.isNotEmpty)
+            Section(
+              l?.pairSensorInRange ?? 'In range',
+              Surface(
+                pad: const EdgeInsets.symmetric(horizontal: S.x4),
+                child: Column(children: [
+                  for (var i = 0; i < candidates.length; i++) ...[
+                    _candidateRow(c, candidates[i], busy),
+                    if (i < candidates.length - 1)
+                      Divider(color: p.line, height: 1),
+                  ],
+                ]),
+              ),
+            )
+          else if (scanning)
+            Padding(
+              padding: const EdgeInsets.only(top: S.x6),
+              child: Center(
+                child: NoData(
+                    message: l?.pairSensorListeningForSensors ??
+                        'Listening for sensors…'),
+              ),
+            )
+          else if (heldBack == null && problem == null)
+            Padding(
+              padding: const EdgeInsets.only(top: S.x6),
+              child: StatusCard(
+                l?.pairSensorNothingFoundYet ?? 'Nothing found yet',
+                l?.pairSensorNothingFoundBody ??
+                    'A sensor answers a search only while it is awake, worn '
+                        'or damp, and not already connected to another phone '
+                        'or app.',
+                icon: LucideIcons.searchX,
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -345,6 +345,7 @@ Map<String, Widget> goldenCases() => {
         onSelect: (_) {},
       ),
       'nav_bar': const NavBar('Last night', sub: 'MON 14 AUG'),
+      'koop_page_heading': const KoopPageHeading('My devices'),
       'home_header': HomeHeader(
         sideWidth: 108,
         leading: const SizedBox(width: 108, child: Text('Profile · 12')),

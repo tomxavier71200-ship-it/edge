@@ -197,202 +197,190 @@ class _PhoneImportState extends State<PhoneImport> {
     final cmp = _compare;
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: S.x4),
-              child: NavBar(l?.phoneImportNavTitle ?? 'From your phone'),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
+      body: KoopPageBody(
+        title: l?.phoneImportNavTitle ?? 'From your phone',
+        children: [
+          // ── seed-baselines ──────────────────────────────────────────
+          Section(
+            l?.phoneImportRhrSection ?? 'Resting heart rate',
+            Surface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── seed-baselines ──────────────────────────────────────────
-                  Section(
-                    l?.phoneImportRhrSection ?? 'Resting heart rate',
-                    Surface(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l?.phoneImportRhrExplainer(storeName) ??
-                                'Reads your resting heart rate from $storeName, so '
-                                    'the app has a rough idea of your normal before the '
-                                    'band has measured one.',
-                            style: F.body.copyWith(color: p.ink2, height: 1.4),
-                          ),
-                          const SizedBox(height: S.x3),
-                          Text(
-                            // The two facts that have to survive any rewrite.
-                            // The first is a promise-limit: copy implying this
-                            // already shapes readiness would promise a number
-                            // the screen does not produce. The second is why it
-                            // can never be a chart value — another device's
-                            // resting HR is on another device's scale.
-                            l?.phoneImportRhrLimit ??
-                                'Nothing uses it yet. It waits until the band has '
-                                    'measured 14 of its own nights, then gets compared '
-                                    'against them below. It never becomes a reading of '
-                                    'its own: no night on the sleep chart, no day with '
-                                    'a score.',
-                            style: F.cap.copyWith(color: p.ink3, height: 1.5),
-                          ),
-                          const SizedBox(height: S.x4),
-                          BigButton(
-                            l?.phoneImportReadRhr ?? 'Read resting heart rate',
-                            icon: LucideIcons.heartPulse,
-                            color: C.blue,
-                            soft: true,
-                            onTap: _busy ? null : () => _run(_seedRhr),
-                          ),
-                        ],
-                      ),
-                    ),
+                  Text(
+                    l?.phoneImportRhrExplainer(storeName) ??
+                        'Reads your resting heart rate from $storeName, so '
+                            'the app has a rough idea of your normal before the '
+                            'band has measured one.',
+                    style: F.body.copyWith(color: p.ink2, height: 1.4),
                   ),
-                  if (seed != null) ...[
-                    const SizedBox(height: S.x3),
-                    MetricRow(
-                      LucideIcons.heartPulse,
-                      C.blue,
-                      l?.phoneImportWhatPhoneSays ?? 'What your phone says',
-                      '${seed.baseline.round()}',
-                      unit: 'bpm',
-                      // The spread is what makes this a range rather than a
-                      // number, so it stays — but as a range the reader can
-                      // picture, not as the word "spread".
-                      sub: l?.phoneImportUsuallyRange(
-                              (seed.baseline - seed.spread).round(),
-                              (seed.baseline + seed.spread).round(),
-                              seed.nValid,
-                              storeName) ??
-                          'usually ${(seed.baseline - seed.spread).round()}'
-                              '–${(seed.baseline + seed.spread).round()} bpm, '
-                              'over ${seed.nValid} days from $storeName',
-                    ),
-                  ],
-                  // THE GATE. Null until the band has its own 14 nights — and a
-                  // comparison from three nights would be a false all-clear, so
-                  // there is nothing to draw until then.
-                  if (cmp != null) ...[
-                    const SizedBox(height: S.x3),
-                    StatusCard(
-                      cmp.disagrees
-                          ? (l?.phoneImportDisagreeTitle ??
-                              'The phone and the band disagree')
-                          : (l?.phoneImportAgreeTitle ??
-                              'The phone and the band agree'),
-                      cmp.disagrees
-                          ? (l?.phoneImportDisagreeBody(
-                                  storeName,
-                                  cmp.deltaBpm.abs().toStringAsFixed(1),
-                                  cmp.deltaBpm > 0
-                                      ? (l.phoneImportHigher)
-                                      : (l.phoneImportLower),
-                                  cmp.bandNights) ??
-                              '$storeName puts your resting heart rate '
-                                  '${cmp.deltaBpm.abs().toStringAsFixed(1)} bpm '
-                                  '${cmp.deltaBpm > 0 ? 'higher' : 'lower'} than '
-                                  'this band measures it over '
-                                  '${cmp.bandNights} nights. They are not describing '
-                                  'the same thing, so it stays unused.')
-                          : (l?.phoneImportAgreeBody(
-                                  cmp.bandNights,
-                                  cmp.deltaBpm.abs().toStringAsFixed(1),
-                                  storeName) ??
-                              'Over ${cmp.bandNights} nights the band lands within '
-                                  '${cmp.deltaBpm.abs().toStringAsFixed(1)} bpm of '
-                                  'what $storeName said. It still is not used for '
-                                  'anything.'),
-                      icon: cmp.disagrees
-                          ? LucideIcons.triangleAlert
-                          : LucideIcons.check,
-                    ),
-                  ],
-                  const SizedBox(height: S.x6),
-                  // ── SD-12 ───────────────────────────────────────────────────
-                  Section(
-                    l?.phoneImportMeasuredElsewhere ?? 'Measured by something else',
-                    Surface(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l?.phoneImportMeasuredElsewhereBody ??
-                                'A cuff, a glucose meter, a thermometer. This band '
-                                    'cannot measure any of them, which is the entire '
-                                    'reason they are worth showing — and why the app '
-                                    'that recorded each reading is named beside it.',
-                            style: F.body.copyWith(color: p.ink2, height: 1.4),
-                          ),
-                          const SizedBox(height: S.x3),
-                          Text(
-                            l?.phoneImportNeverAveraged ??
-                                'Shown as they arrived. Never averaged into one of '
-                                    'this app’s own numbers, never used to teach it to '
-                                    'guess one from the wrist.',
-                            style: F.cap.copyWith(color: p.ink3, height: 1.5),
-                          ),
-                          const SizedBox(height: S.x4),
-                          BigButton(
-                            l?.phoneImportReadFrom(storeName) ??
-                                'Read from $storeName',
-                            icon: LucideIcons.stethoscope,
-                            color: C.teal,
-                            soft: true,
-                            onTap: _busy ? null : () => _run(_syncMeasurements),
-                          ),
-                        ],
-                      ),
-                    ),
+                  const SizedBox(height: S.x3),
+                  Text(
+                    // The two facts that have to survive any rewrite.
+                    // The first is a promise-limit: copy implying this
+                    // already shapes readiness would promise a number
+                    // the screen does not produce. The second is why it
+                    // can never be a chart value — another device's
+                    // resting HR is on another device's scale.
+                    l?.phoneImportRhrLimit ??
+                        'Nothing uses it yet. It waits until the band has '
+                            'measured 14 of its own nights, then gets compared '
+                            'against them below. It never becomes a reading of '
+                            'its own: no night on the sleep chart, no day with '
+                            'a score.',
+                    style: F.cap.copyWith(color: p.ink3, height: 1.5),
                   ),
-                  for (final (kind, _) in kImportedKindLabels)
-                    if (_latest[kind] case final row?) ...[
-                      const SizedBox(height: S.x3),
-                      MetricRow(
-                        LucideIcons.clipboardList,
-                        C.teal,
-                        labels[kind]!,
-                        _formatValue(row['value']),
-                        unit: '${row['unit'] ?? ''}',
-                        sub: _sourceLine(row),
-                      ),
-                    ],
-                  const SizedBox(height: S.x5),
-                  // The two reads that MOVED, said once, so somebody who
-                  // remembers them being here is not left hunting.
-                  StatusCard(
-                    l?.phoneImportMovedTitle ?? 'Height, weight and workouts moved',
-                    l?.phoneImportMovedBody ??
-                        'Height and weight are on Edit profile now, and workouts '
-                            'this phone recorded are on Workout, under History. '
-                            'Each one sits on the screen it fills.',
-                    icon: LucideIcons.arrowRight,
+                  const SizedBox(height: S.x4),
+                  BigButton(
+                    l?.phoneImportReadRhr ?? 'Read resting heart rate',
+                    icon: LucideIcons.heartPulse,
+                    color: C.blue,
+                    soft: true,
+                    onTap: _busy ? null : () => _run(_seedRhr),
                   ),
-                  const SizedBox(height: S.x2),
-                  if (_busy) ...[
-                    const SizedBox(height: S.x6),
-                    Center(
-                      child: CircularProgressIndicator(color: p.on(C.blue)),
-                    ),
-                  ],
-                  if (_note != null && _note!.isNotEmpty) ...[
-                    const SizedBox(height: S.x5),
-                    StatusCard(
-                      _noteFailed
-                          ? (l?.dataThatDidNotWork ?? 'That did not work')
-                          : (l?.actionDone ?? 'Done'),
-                      _note!,
-                      icon: _noteFailed
-                          ? LucideIcons.triangleAlert
-                          : LucideIcons.check,
-                    ),
-                  ],
                 ],
               ),
             ),
+          ),
+          if (seed != null) ...[
+            const SizedBox(height: S.x3),
+            MetricRow(
+              LucideIcons.heartPulse,
+              C.blue,
+              l?.phoneImportWhatPhoneSays ?? 'What your phone says',
+              '${seed.baseline.round()}',
+              unit: 'bpm',
+              // The spread is what makes this a range rather than a
+              // number, so it stays — but as a range the reader can
+              // picture, not as the word "spread".
+              sub: l?.phoneImportUsuallyRange(
+                      (seed.baseline - seed.spread).round(),
+                      (seed.baseline + seed.spread).round(),
+                      seed.nValid,
+                      storeName) ??
+                  'usually ${(seed.baseline - seed.spread).round()}'
+                      '–${(seed.baseline + seed.spread).round()} bpm, '
+                      'over ${seed.nValid} days from $storeName',
+            ),
           ],
-        ),
+          // THE GATE. Null until the band has its own 14 nights — and a
+          // comparison from three nights would be a false all-clear, so
+          // there is nothing to draw until then.
+          if (cmp != null) ...[
+            const SizedBox(height: S.x3),
+            StatusCard(
+              cmp.disagrees
+                  ? (l?.phoneImportDisagreeTitle ??
+                      'The phone and the band disagree')
+                  : (l?.phoneImportAgreeTitle ??
+                      'The phone and the band agree'),
+              cmp.disagrees
+                  ? (l?.phoneImportDisagreeBody(
+                          storeName,
+                          cmp.deltaBpm.abs().toStringAsFixed(1),
+                          cmp.deltaBpm > 0
+                              ? (l.phoneImportHigher)
+                              : (l.phoneImportLower),
+                          cmp.bandNights) ??
+                      '$storeName puts your resting heart rate '
+                          '${cmp.deltaBpm.abs().toStringAsFixed(1)} bpm '
+                          '${cmp.deltaBpm > 0 ? 'higher' : 'lower'} than '
+                          'this band measures it over '
+                          '${cmp.bandNights} nights. They are not describing '
+                          'the same thing, so it stays unused.')
+                  : (l?.phoneImportAgreeBody(
+                          cmp.bandNights,
+                          cmp.deltaBpm.abs().toStringAsFixed(1),
+                          storeName) ??
+                      'Over ${cmp.bandNights} nights the band lands within '
+                          '${cmp.deltaBpm.abs().toStringAsFixed(1)} bpm of '
+                          'what $storeName said. It still is not used for '
+                          'anything.'),
+              icon: cmp.disagrees
+                  ? LucideIcons.triangleAlert
+                  : LucideIcons.check,
+            ),
+          ],
+          const SizedBox(height: S.x6),
+          // ── SD-12 ───────────────────────────────────────────────────
+          Section(
+            l?.phoneImportMeasuredElsewhere ?? 'Measured by something else',
+            Surface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l?.phoneImportMeasuredElsewhereBody ??
+                        'A cuff, a glucose meter, a thermometer. This band '
+                            'cannot measure any of them, which is the entire '
+                            'reason they are worth showing — and why the app '
+                            'that recorded each reading is named beside it.',
+                    style: F.body.copyWith(color: p.ink2, height: 1.4),
+                  ),
+                  const SizedBox(height: S.x3),
+                  Text(
+                    l?.phoneImportNeverAveraged ??
+                        'Shown as they arrived. Never averaged into one of '
+                            'this app’s own numbers, never used to teach it to '
+                            'guess one from the wrist.',
+                    style: F.cap.copyWith(color: p.ink3, height: 1.5),
+                  ),
+                  const SizedBox(height: S.x4),
+                  BigButton(
+                    l?.phoneImportReadFrom(storeName) ??
+                        'Read from $storeName',
+                    icon: LucideIcons.stethoscope,
+                    color: C.teal,
+                    soft: true,
+                    onTap: _busy ? null : () => _run(_syncMeasurements),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          for (final (kind, _) in kImportedKindLabels)
+            if (_latest[kind] case final row?) ...[
+              const SizedBox(height: S.x3),
+              MetricRow(
+                LucideIcons.clipboardList,
+                C.teal,
+                labels[kind]!,
+                _formatValue(row['value']),
+                unit: '${row['unit'] ?? ''}',
+                sub: _sourceLine(row),
+              ),
+            ],
+          const SizedBox(height: S.x5),
+          // The two reads that MOVED, said once, so somebody who
+          // remembers them being here is not left hunting.
+          StatusCard(
+            l?.phoneImportMovedTitle ?? 'Height, weight and workouts moved',
+            l?.phoneImportMovedBody ??
+                'Height and weight are on Edit profile now, and workouts '
+                    'this phone recorded are on Workout, under History. '
+                    'Each one sits on the screen it fills.',
+            icon: LucideIcons.arrowRight,
+          ),
+          const SizedBox(height: S.x2),
+          if (_busy) ...[
+            const SizedBox(height: S.x6),
+            Center(
+              child: CircularProgressIndicator(color: p.on(C.blue)),
+            ),
+          ],
+          if (_note != null && _note!.isNotEmpty) ...[
+            const SizedBox(height: S.x5),
+            StatusCard(
+              _noteFailed
+                  ? (l?.dataThatDidNotWork ?? 'That did not work')
+                  : (l?.actionDone ?? 'Done'),
+              _note!,
+              icon: _noteFailed
+                  ? LucideIcons.triangleAlert
+                  : LucideIcons.check,
+            ),
+          ],
+        ],
       ),
     );
   }

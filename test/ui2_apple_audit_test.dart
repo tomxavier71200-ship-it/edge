@@ -101,7 +101,7 @@ void main() {
           _ => const Section(title, Text('Options')),
         };
         await t.pumpWidget(frame(child, scale: 3.1));
-        final text = find.text(kind == 'section' ? title : title.toUpperCase());
+        final text = find.text(kind == 'screen' ? title.toUpperCase() : title);
         expect(
           t.renderObject<RenderParagraph>(text).didExceedMaxLines,
           isFalse,

@@ -2,15 +2,23 @@ import 'dart:ui' show Tristate;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:openstrap_edge/ble/ble_state.dart' show bandStatusFor;
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/locale_controller.dart';
+import 'package:openstrap_edge/state/units_controller.dart';
+import 'package:openstrap_edge/theme/theme_controller.dart';
 import 'package:openstrap_edge/ui2/grammar.dart';
+import 'package:openstrap_edge/ui2/koop_page.dart';
 import 'package:openstrap_edge/ui2/streak.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart'
     show WhoopBandBadge;
 import 'package:openstrap_edge/ui2/profile/profile.dart';
+import 'package:openstrap_edge/ui2/profile/devices.dart';
 import 'package:openstrap_edge/ui2/profile/settings.dart';
 import 'package:openstrap_edge/ui2/screens/metric_detail.dart';
+import 'package:openstrap_edge/ui2/screens/more_screen.dart';
 import 'package:openstrap_edge/ui2/theme.dart';
 import 'support/app_fonts.dart';
 
@@ -321,6 +329,39 @@ void main() {
     }
   });
 
+  testWidgets('iPhone band detail shows connection and keeps the band action', (
+    t,
+  ) async {
+    phone(t, 320);
+    P.skin = Skin.whoop;
+    var buzzes = 0;
+    final status = bandStatusFor(connection: 'connected');
+    await t.pumpWidget(frame(
+      DeviceDetailView(
+        const HealthSource(
+          name: 'WHOOP MG',
+          kind: 'Wrist optical',
+          icon: LucideIcons.watch,
+          tier: SourceTier.wristOptical,
+          connected: true,
+          isBand: true,
+          batteryPct: 78,
+        ),
+        status: status,
+        onFind: () => buzzes++,
+      ),
+      scale: 3.1,
+    ));
+    expect(find.text('WHOOP MG'), findsOneWidget);
+    expect(find.text(status.title), findsOneWidget);
+    final buzz = find.text('Buzz the band');
+    await t.scrollUntilVisible(buzz, 250);
+    await t.pumpAndSettle();
+    await t.tap(buzz);
+    expect(buzzes, 1);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Profile gives long names and status room at large text', (
     t,
   ) async {
@@ -359,5 +400,82 @@ void main() {
     expect(t.takeException(), isNull);
     expect(t.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
     expect(t.getCenter(title).dx, closeTo(160, .1));
+  });
+
+  testWidgets('iPhone details give the date its own row at large text', (
+    t,
+  ) async {
+    P.skin = Skin.whoop;
+    phone(t, 320);
+    t.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    addTearDown(t.view.resetPadding);
+    final selected = <String>[];
+    await t.pumpWidget(
+      frame(
+        Builder(
+          builder: (c) => detailScaffold(
+            c,
+            'Recovery details',
+            const [Text('Resting heart rate')],
+            center: DayNav(
+              day: '2026-08-16',
+              days: const ['2026-08-16', '2026-08-15'],
+              onDay: selected.add,
+            ),
+            trailing: Pressable(onTap: () {}, child: const Text('Save')),
+            info: 'How recovery is calculated',
+            showCoach: false,
+          ),
+        ),
+        scale: 3.1,
+      ),
+    );
+    final title = find.text('Recovery details');
+    final date = find.byType(DayNav);
+    expect(t.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse);
+    expect(t.getTopLeft(title).dy, greaterThan(47));
+    expect(t.getTopLeft(date).dy, greaterThan(t.getBottomLeft(title).dy));
+    expect(t.getCenter(date).dx, closeTo(160, .1));
+    final back = find.bySemanticsLabel('Back');
+    expect(t.getSize(back).shortestSide, greaterThanOrEqualTo(S.tap));
+    await t.tap(find.bySemanticsLabel('Previous day'));
+    expect(selected, ['2026-08-15']);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('More opens the real Koop Settings and returns with Back', (
+    t,
+  ) async {
+    phone(t, 390);
+    final app = AppState.forTesting();
+    final theme = ThemeController.seed(AppThemeChoice.dark, Brightness.dark);
+    final units = UnitsController.seed(UnitSystem.metric);
+    addTearDown(app.dispose);
+    addTearDown(theme.dispose);
+    addTearDown(units.dispose);
+    await t.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: app),
+          ChangeNotifierProvider.value(value: theme),
+          ChangeNotifierProvider.value(value: units),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(
+            Brightness.dark,
+          ).copyWith(platform: TargetPlatform.iOS),
+          home: const Scaffold(body: MoreScreen()),
+        ),
+      ),
+    );
+    await t.tap(find.text('Settings'));
+    await t.pumpAndSettle();
+    expect(find.byType(MoreSettings), findsOneWidget);
+    expect(find.widgetWithText(KoopPageHeading, 'Settings'), findsOneWidget);
+    expect(find.text('App style'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Back'));
+    await t.pumpAndSettle();
+      expect(find.widgetWithText(KoopPageHeading, 'You'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

@@ -397,169 +397,159 @@ class _DataScreenState extends State<DataScreen> {
     final rebuilt = dbRebuiltCard(app.dbRebuild);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.dataNavTitle ?? 'Your data'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                // Home shows this too, on the launch it happened. It belongs
-                // here as well because this is the screen someone opens when
-                // they notice their food log is empty, and it is the only
-                // screen where the card is ALSO an instruction: "Import a
-                // file" three rows down reads the quarantined file back.
-                // (It is named `openstrap.db.unopenable-<ms>`, not `.db` —
-                // `runImport` matches that shape explicitly, because routing
-                // on the suffix alone sent a SQLite file into the vendor-CSV
-                // importer.)
-                if (rebuilt != null) ...[
-                  rebuilt,
-                  const SizedBox(height: S.x5),
-                ],
-                _cloudGroup(c, app),
-                const SizedBox(height: S.x5),
-                settingsGroup(c, l?.dataExportGroup ?? 'Export', [
-                  SetRow(LucideIcons.fileSpreadsheet, C.green,
-                      l?.dataExportSpreadsheets ?? 'Export as spreadsheets',
-                      // export-provenance: the daily file now carries `source`
-                      // and `algo_version` per day, so an imported vendor
-                      // snapshot and a day derived from 1 Hz rows stop being
-                      // byte-identical. An empty source cell is unknown
-                      // provenance — never back-filled to 'band'.
-                      sub: l?.dataExportSpreadsheetsSub(kCsvExportSets.length) ??
-                          '${kCsvExportSets.length} CSV files — daily metrics, '
-                              'workouts, sleep, journal, labs, and everything you '
-                              'typed in. Each day carries where it came from and '
-                              'which algorithm version scored it',
-                      onTap: _busy ? null : () => _run(_exportCsv)),
-                  SetRow(LucideIcons.database, C.blue,
-                      l?.dataExportDatabase ?? 'Export the database',
-                      sub: l?.dataExportDatabaseSub ??
-                          'One .db file. Lossless, and the only format that '
-                              'restores onto another phone. Readable by anything '
-                              'that opens SQLite — including anyone who gets the '
-                              'file',
-                      onTap: _busy ? null : () => _run(_exportDb)),
-                  SetRow(LucideIcons.lock, C.purple,
-                      l?.dataExportEncrypted ?? 'Export an encrypted backup',
-                      sub: l?.dataExportEncryptedSub ??
-                          'The same complete copy, sealed with a passphrase, '
-                              'for somewhere like iCloud. Forget the passphrase '
-                              'and that file is gone — there is no recovery, '
-                              'because there is no account holding a key',
-                      onTap: _busy ? null : () => _run(_exportEncrypted)),
-                ]),
-                const SizedBox(height: S.x5),
-                settingsGroup(c, l?.dataAutoBackupGroup ?? 'Automatic backup', [
-                  SetRow(LucideIcons.calendarClock, C.purple,
-                      l?.dataHowOften ?? 'How often',
-                      // Unencrypted, and it says so. The encrypted format is
-                      // new and its restore path has not yet run green against
-                      // a file written by an older build — defaulting the
-                      // automatic copy to a format that might not open is
-                      // worse than the plaintext it replaced.
-                      sub: l?.dataHowOftenSub(kBackupDirName, kBackupsKept) ??
-                          'Writes a compressed, unencrypted copy to '
-                              '$kBackupDirName, keeping the last $kBackupsKept',
-                      value: app.backupCadence.label,
-                      onTap: _busy
-                          ? null
-                          : () => app.setBackupCadence(_nextCadence(
-                              app.backupCadence))),
-                  SetRow(LucideIcons.clock, C.n500,
-                      l?.dataLastBackup ?? 'Last backup',
-                      value: last == null
-                          ? (l?.dataNever ?? 'Never')
-                          : _stamp(last),
-                      chevron: false),
-                  SetRow(LucideIcons.hardDriveDownload, C.teal,
-                      l?.dataBackUpNow ?? 'Back up now',
-                      onTap: _busy ? null : () => _run(() => _backupNow(app))),
-                ]),
-                const SizedBox(height: S.x5),
-                settingsGroup(c, l?.dataBringDataInGroup ?? 'Bring data in', [
-                  SetRow(LucideIcons.upload, C.orange,
-                      l?.dataImportFile ?? 'Import a file',
-                      sub: l?.dataImportFileSub ??
-                          'A Koop backup (encrypted or not), a journal '
-                              'CSV you edited, a raw sensor export, or a vendor '
-                              'CSV. Days this band already measured are never '
-                              'overwritten',
-                      onTap: _busy ? null : () => _run(() => _import(app))),
-                  // Progressive disclosure: two health-store reads, each with
-                  // its own consent and its own ceiling, behind one row rather
-                  // than two more rows on this screen.
-                  SetRow(LucideIcons.smartphone, C.blue,
-                      l?.dataFromYourPhone ?? 'From your phone',
-                      sub: l?.dataFromYourPhoneSub ??
-                          'Resting heart rate, blood pressure, glucose and '
-                              'body temperature',
-                      onTap: _busy ? null : () => goto(c, const PhoneImport())),
-                ]),
-                const SizedBox(height: S.x5),
-                settingsGroup(c, l?.dataRebuildGroup ?? 'Rebuild', [
-                  // The engine puts days on hold after a ≥3 h timezone jump
-                  // "until Re-analyze data runs" — and nothing in the app ran
-                  // it. A flight abroad quietly stopped days updating with no
-                  // control anywhere to release them.
-                  SetRow(LucideIcons.refreshCcw, C.blue,
-                      l?.dataReanalyzeEverything ?? 'Re-analyze everything',
-                      sub: l?.dataReanalyzeEverythingSub ??
-                          'Scores every day again from what is stored. Needed '
-                              'after a long-haul flight, and after an import that '
-                              'landed days out of order',
-                      value: app.reanalyzeProgress,
-                      onTap: _busy || app.reanalyzing
-                          ? null
-                          : () => _run(() => _reanalyze(app))),
-                ]),
-                if (_busy) ...[
-                  const SizedBox(height: S.x6),
-                  Center(child: CircularProgressIndicator(color: p.on(C.blue))),
-                ],
-                if (_note != null && _note!.isNotEmpty) ...[
-                  const SizedBox(height: S.x5),
-                  StatusCard(
-                      _noteFailed
-                          ? (l?.dataThatDidNotWork ?? 'That did not work')
-                          : (l?.actionDone ?? 'Done'),
-                      _note!,
-                      icon: _noteFailed
-                          ? LucideIcons.triangleAlert
-                          : LucideIcons.check),
-                ],
-                if (app.importRollupError != null) ...[
-                  const SizedBox(height: S.x5),
-                  StatusCard(
-                    l?.welcomeSummariesDidNotTitle ??
-                        'The days landed, the summaries did not',
-                    l?.dataSummariesDidNotBodyShort(
-                            '${app.importRollupError}') ??
-                        'Every imported row is in the database, but rebuilding the '
-                            'cross-day summaries over them threw '
-                            '(${app.importRollupError}), so trends and insights '
-                            'still describe the data you had before.',
-                    fix: l?.dataReanalyzeEverything ?? 'Re-analyze everything',
-                    icon: LucideIcons.triangleAlert,
-                    onFix: _busy ? null : () => _run(() => _reanalyze(app)),
-                  ),
-                ],
-                // The onboarding report, not a second copy of it. This
-                // screen used to render its own paraphrase, which had already
-                // drifted: it lost the rollup error entirely and stated the
-                // loss counts in one run-on sentence.
-                if (o != null) ...[
-                  const SizedBox(height: S.x5),
-                  ImportReport(o),
-                ],
-              ],
+      body: KoopPageBody(
+        title: l?.dataNavTitle ?? 'Your data',
+        children: [
+          // Home shows this too, on the launch it happened. It belongs
+          // here as well because this is the screen someone opens when
+          // they notice their food log is empty, and it is the only
+          // screen where the card is ALSO an instruction: "Import a
+          // file" three rows down reads the quarantined file back.
+          // (It is named `openstrap.db.unopenable-<ms>`, not `.db` —
+          // `runImport` matches that shape explicitly, because routing
+          // on the suffix alone sent a SQLite file into the vendor-CSV
+          // importer.)
+          if (rebuilt != null) ...[
+            rebuilt,
+            const SizedBox(height: S.x5),
+          ],
+          _cloudGroup(c, app),
+          const SizedBox(height: S.x5),
+          settingsGroup(c, l?.dataExportGroup ?? 'Export', [
+            SetRow(LucideIcons.fileSpreadsheet, C.green,
+                l?.dataExportSpreadsheets ?? 'Export as spreadsheets',
+                // export-provenance: the daily file now carries `source`
+                // and `algo_version` per day, so an imported vendor
+                // snapshot and a day derived from 1 Hz rows stop being
+                // byte-identical. An empty source cell is unknown
+                // provenance — never back-filled to 'band'.
+                sub: l?.dataExportSpreadsheetsSub(kCsvExportSets.length) ??
+                    '${kCsvExportSets.length} CSV files — daily metrics, '
+                        'workouts, sleep, journal, labs, and everything you '
+                        'typed in. Each day carries where it came from and '
+                        'which algorithm version scored it',
+                onTap: _busy ? null : () => _run(_exportCsv)),
+            SetRow(LucideIcons.database, C.blue,
+                l?.dataExportDatabase ?? 'Export the database',
+                sub: l?.dataExportDatabaseSub ??
+                    'One .db file. Lossless, and the only format that '
+                        'restores onto another phone. Readable by anything '
+                        'that opens SQLite — including anyone who gets the '
+                        'file',
+                onTap: _busy ? null : () => _run(_exportDb)),
+            SetRow(LucideIcons.lock, C.purple,
+                l?.dataExportEncrypted ?? 'Export an encrypted backup',
+                sub: l?.dataExportEncryptedSub ??
+                    'The same complete copy, sealed with a passphrase, '
+                        'for somewhere like iCloud. Forget the passphrase '
+                        'and that file is gone — there is no recovery, '
+                        'because there is no account holding a key',
+                onTap: _busy ? null : () => _run(_exportEncrypted)),
+          ]),
+          const SizedBox(height: S.x5),
+          settingsGroup(c, l?.dataAutoBackupGroup ?? 'Automatic backup', [
+            SetRow(LucideIcons.calendarClock, C.purple,
+                l?.dataHowOften ?? 'How often',
+                // Unencrypted, and it says so. The encrypted format is
+                // new and its restore path has not yet run green against
+                // a file written by an older build — defaulting the
+                // automatic copy to a format that might not open is
+                // worse than the plaintext it replaced.
+                sub: l?.dataHowOftenSub(kBackupDirName, kBackupsKept) ??
+                    'Writes a compressed, unencrypted copy to '
+                        '$kBackupDirName, keeping the last $kBackupsKept',
+                value: app.backupCadence.label,
+                onTap: _busy
+                    ? null
+                    : () => app.setBackupCadence(_nextCadence(
+                        app.backupCadence))),
+            SetRow(LucideIcons.clock, C.n500,
+                l?.dataLastBackup ?? 'Last backup',
+                value: last == null
+                    ? (l?.dataNever ?? 'Never')
+                    : _stamp(last),
+                chevron: false),
+            SetRow(LucideIcons.hardDriveDownload, C.teal,
+                l?.dataBackUpNow ?? 'Back up now',
+                onTap: _busy ? null : () => _run(() => _backupNow(app))),
+          ]),
+          const SizedBox(height: S.x5),
+          settingsGroup(c, l?.dataBringDataInGroup ?? 'Bring data in', [
+            SetRow(LucideIcons.upload, C.orange,
+                l?.dataImportFile ?? 'Import a file',
+                sub: l?.dataImportFileSub ??
+                    'A Koop backup (encrypted or not), a journal '
+                        'CSV you edited, a raw sensor export, or a vendor '
+                        'CSV. Days this band already measured are never '
+                        'overwritten',
+                onTap: _busy ? null : () => _run(() => _import(app))),
+            // Progressive disclosure: two health-store reads, each with
+            // its own consent and its own ceiling, behind one row rather
+            // than two more rows on this screen.
+            SetRow(LucideIcons.smartphone, C.blue,
+                l?.dataFromYourPhone ?? 'From your phone',
+                sub: l?.dataFromYourPhoneSub ??
+                    'Resting heart rate, blood pressure, glucose and '
+                        'body temperature',
+                onTap: _busy ? null : () => goto(c, const PhoneImport())),
+          ]),
+          const SizedBox(height: S.x5),
+          settingsGroup(c, l?.dataRebuildGroup ?? 'Rebuild', [
+            // The engine puts days on hold after a ≥3 h timezone jump
+            // "until Re-analyze data runs" — and nothing in the app ran
+            // it. A flight abroad quietly stopped days updating with no
+            // control anywhere to release them.
+            SetRow(LucideIcons.refreshCcw, C.blue,
+                l?.dataReanalyzeEverything ?? 'Re-analyze everything',
+                sub: l?.dataReanalyzeEverythingSub ??
+                    'Scores every day again from what is stored. Needed '
+                        'after a long-haul flight, and after an import that '
+                        'landed days out of order',
+                value: app.reanalyzeProgress,
+                onTap: _busy || app.reanalyzing
+                    ? null
+                    : () => _run(() => _reanalyze(app))),
+          ]),
+          if (_busy) ...[
+            const SizedBox(height: S.x6),
+            Center(child: CircularProgressIndicator(color: p.on(C.blue))),
+          ],
+          if (_note != null && _note!.isNotEmpty) ...[
+            const SizedBox(height: S.x5),
+            StatusCard(
+                _noteFailed
+                    ? (l?.dataThatDidNotWork ?? 'That did not work')
+                    : (l?.actionDone ?? 'Done'),
+                _note!,
+                icon: _noteFailed
+                    ? LucideIcons.triangleAlert
+                    : LucideIcons.check),
+          ],
+          if (app.importRollupError != null) ...[
+            const SizedBox(height: S.x5),
+            StatusCard(
+              l?.welcomeSummariesDidNotTitle ??
+                  'The days landed, the summaries did not',
+              l?.dataSummariesDidNotBodyShort(
+                      '${app.importRollupError}') ??
+                  'Every imported row is in the database, but rebuilding the '
+                      'cross-day summaries over them threw '
+                      '(${app.importRollupError}), so trends and insights '
+                      'still describe the data you had before.',
+              fix: l?.dataReanalyzeEverything ?? 'Re-analyze everything',
+              icon: LucideIcons.triangleAlert,
+              onFix: _busy ? null : () => _run(() => _reanalyze(app)),
             ),
-          ),
-        ]),
+          ],
+          // The onboarding report, not a second copy of it. This
+          // screen used to render its own paraphrase, which had already
+          // drifted: it lost the rollup error entirely and stated the
+          // loss counts in one run-on sentence.
+          if (o != null) ...[
+            const SizedBox(height: S.x5),
+            ImportReport(o),
+          ],
+        ],
       ),
     );
   }

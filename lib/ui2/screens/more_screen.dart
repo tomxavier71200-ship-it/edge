@@ -12,6 +12,10 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../app_shell.dart';
+import '../koop_page.dart';
+import '../profile/devices.dart';
+import '../profile/settings.dart';
+import '../../l10n/app_localizations.dart';
 import '../grammar.dart';
 import '../profile/alarm.dart';
 import '../profile/customize.dart';
@@ -37,110 +41,72 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
+    final l = AppLocalizations.of(c);
     void open(ShellDomain d) => ShellScope.maybeOf(c)?.select(d);
-    final p = P.of(c);
-    // One aligned list, not alternating two-column tiles. The old grid made
-    // every section jump between unequal card heights and became especially
-    // cramped on iPhone widths and at large text sizes.
-    Widget grid(List<Widget> tiles) => Column(children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            if (i > 0) const SizedBox(height: S.x3),
-            tiles[i],
-          ],
-        ]);
-    Widget head(String t) => Padding(
-          padding: const EdgeInsets.only(top: S.x6, bottom: S.x3),
-          child: Text(t.toUpperCase(),
-              style: F.over.copyWith(
-                  color: p.ink3,
-                  letterSpacing: 1.8,
-                  fontWeight: FontWeight.w700)),
-        );
 
     return ListView(padding: pad, children: [
-      // WHOOP mode names the slot as WHOOP does.
-      ScreenTitle(Look.whoop ? 'More' : 'You'),
-      // You, first: the door every setting is behind.
-      DoorRow(LucideIcons.user, C.blue, 'Profile and settings',
-          'Devices, data, notifications and privacy',
-          onTap: () => go(c, const ProfileHome())),
-      const SizedBox(height: S.x3),
-      DoorRow(LucideIcons.trophy, C.yellow, 'Personal records',
-          'Your best HRV, sleep, recovery and strain, and when',
-          onTap: () => go(c, const RecordsScreen())),
-      const SizedBox(height: S.x3),
-      // Koop Cloud, one tap away: signed in or not, and the account.
-      ListenableBuilder(
-        listenable: CloudSync.instance,
-        builder: (c, _) {
-          final cs = CloudSync.instance;
-          return DoorRow(
-            LucideIcons.cloud,
-            C.teal,
-            'Koop Cloud',
-            !cs.on
-                ? 'Sign in with Google to use Koop on more phones'
-                : cs.busy
-                    ? 'Syncing…'
-                    : cs.lastError ??
-                        cloudAgo(cs.role == CloudRole.send
-                            ? cs.lastUp
-                            : cs.remoteSeen),
-            onTap: () => go(c, const DataScreen()),
-          );
-        },
-      ),
-      const SizedBox(height: S.x3),
-      // The coach, featured.
-      FeatureCard(
-        icon: LucideIcons.sparkles,
-        color: kCoachAccent,
-        title: 'Coach',
-        sub: 'Ask anything about your sleep, recovery and training.',
-        cta: 'Ask the coach',
-        onTap: () => go(c, const CoachScreen()),
-      ),
-      head('Insights'),
-      grid([
-        DoorTile(LucideIcons.heartHandshake, C.green, 'Healthspan',
-            'Habits vs. published targets',
-            onTap: () => go(c, const HealthspanScreen())),
-        DoorTile(LucideIcons.gauge, C.green, 'VO2 max', 'From your GPS runs',
-            onTap: () => go(c, const Vo2maxScreen())),
-        DoorTile(LucideIcons.heartPulse, C.red, 'Blood pressure',
-            'Your cuff readings',
-            onTap: () => go(c, const BloodPressureScreen())),
-        DoorTile(LucideIcons.dumbbell, C.strain, 'Strength',
-            'Sets per muscle group',
-            onTap: () => go(c, const StrengthScreen())),
-        DoorTile(LucideIcons.scatterChart, C.domMind, 'Journal insights',
-            'What moves your recovery',
-            onTap: () => go(c, const JournalFindings())),
-        DoorTile(LucideIcons.calendarDays, C.blue, 'Weekly report',
-            'This week vs. last',
-            onTap: () => go(c, const PeriodReport(ReportPeriod.week))),
-        DoorTile(LucideIcons.calendarRange, C.blue, 'Monthly report',
-            'This month vs. last',
-            onTap: () => go(c, const PeriodReport(ReportPeriod.month))),
-      ]),
-      head('Track'),
-      grid([
-        // WHOOP mode's bar has no Workout slot, so its door is here.
-        if (Look.whoop)
-          DoorTile(LucideIcons.dumbbell, C.domMove, 'Workout',
-              'Start, log and review activities',
-              onTap: () => open(ShellDomain.workout)),
-        DoorTile(LucideIcons.utensils, C.domFood, 'Nutrition',
-            'Meals, water, calories',
-            onTap: () => open(ShellDomain.nutrition)),
-        DoorTile(LucideIcons.leaf, C.domMind, 'Wellness', 'Mind, habits, cycle',
-            onTap: () => open(ShellDomain.wellness)),
-        DoorTile(LucideIcons.alarmClock, C.yellow, 'Smart alarm',
-            'Wake on the band',
-            onTap: () => go(c, const AlarmScreen())),
-        DoorTile(LucideIcons.slidersHorizontal, C.purple, 'Customize',
-            'Theme, rings, Home',
+      KoopPageHeading(Look.whoop ? 'More' : 'You'),
+      settingsGroup(c, 'Your Koop', [
+        SetRow(LucideIcons.user, C.blue, l?.profileTitle ?? 'Profile',
+            sub: l?.profileEditProfileSub ?? 'Sex, age, height, weight',
+            onTap: () => go(c, const ProfileHome())),
+        SetRow(LucideIcons.watch, C.blue, l?.profileMyDevices ?? 'My devices',
+            sub: 'Band connection and sensors',
+            onTap: () => go(c, const MyDevices())),
+        SetRow(LucideIcons.settings, C.purple,
+            l?.settingsNavTitle ?? 'Settings',
+            onTap: () => go(c, const MoreSettings())),
+        SetRow(LucideIcons.trophy, C.yellow, 'Personal records',
+            onTap: () => go(c, const RecordsScreen())),
+        SetRow(LucideIcons.slidersHorizontal, C.purple, 'Customize',
+            sub: 'Home layout, dashboard and appearance',
             onTap: () => go(c, const CustomizeScreen())),
+        ListenableBuilder(
+          listenable: CloudSync.instance,
+          builder: (c, _) {
+            final cloud = CloudSync.instance;
+            return SetRow(
+              LucideIcons.cloud, C.teal, 'Koop Cloud',
+              sub: !cloud.on
+                  ? 'Backups and dashboard sync'
+                  : cloud.busy
+                      ? 'Syncing…'
+                      : cloud.lastError ??
+                          cloudAgo(cloud.role == CloudRole.send
+                              ? cloud.lastUp : cloud.remoteSeen),
+              onTap: () => go(c, const DataScreen()),
+            );
+          },
+        ),
+      ]),
+      settingsGroup(c, 'Track', [
+        if (Look.whoop)
+          SetRow(LucideIcons.dumbbell, C.domMove, 'Workout',
+              onTap: () => open(ShellDomain.workout)),
+        SetRow(LucideIcons.utensils, C.domFood, 'Nutrition',
+            onTap: () => open(ShellDomain.nutrition)),
+        SetRow(LucideIcons.leaf, C.domMind, 'Wellness',
+            onTap: () => open(ShellDomain.wellness)),
+        SetRow(LucideIcons.alarmClock, C.yellow, 'Smart alarm',
+            onTap: () => go(c, const AlarmScreen())),
+      ]),
+      settingsGroup(c, 'Insights', [
+        SetRow(LucideIcons.sparkles, kCoachAccent, 'Coach',
+            onTap: () => go(c, const CoachScreen())),
+        SetRow(LucideIcons.heartHandshake, C.green, 'Healthspan',
+            onTap: () => go(c, const HealthspanScreen())),
+        SetRow(LucideIcons.gauge, C.green, 'VO2 max',
+            onTap: () => go(c, const Vo2maxScreen())),
+        SetRow(LucideIcons.heartPulse, C.red, 'Blood pressure',
+            onTap: () => go(c, const BloodPressureScreen())),
+        SetRow(LucideIcons.dumbbell, C.strain, 'Strength',
+            onTap: () => go(c, const StrengthScreen())),
+        SetRow(LucideIcons.scatterChart, C.domMind, 'Journal insights',
+            onTap: () => go(c, const JournalFindings())),
+        SetRow(LucideIcons.calendarDays, C.blue, 'Weekly report',
+            onTap: () => go(c, const PeriodReport(ReportPeriod.week))),
+        SetRow(LucideIcons.calendarRange, C.blue, 'Monthly report',
+            onTap: () => go(c, const PeriodReport(ReportPeriod.month))),
       ]),
       const SizedBox(height: S.x8),
     ]);

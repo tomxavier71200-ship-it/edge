@@ -88,6 +88,7 @@ class SetRow extends StatelessWidget {
   Widget build(BuildContext c) {
     final p = P.of(c);
     final accent = danger ? C.red : color;
+    final inheritedLook = Look.whoop && !KoopPageBody.usesLargeTitle(c);
     final label = [
       title,
       if (sub.isNotEmpty) sub,
@@ -117,12 +118,12 @@ class SetRow extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     borderRadius: R.rMd,
-                    color: Look.whoop && !danger ? p.card2 : p.wash(accent),
+                    color: inheritedLook && !danger ? p.card2 : p.wash(accent),
                   ),
                   child: glyph != null
-                      ? glyph!(Look.whoop && !danger ? p.ink2 : p.on(accent))
+                      ? glyph!(inheritedLook && !danger ? p.ink2 : p.on(accent))
                       : Icon(icon, size: 19,
-                          color: Look.whoop && !danger ? p.ink2 : p.on(accent)),
+                          color: inheritedLook && !danger ? p.ink2 : p.on(accent)),
                 ),
                 const SizedBox(width: S.x3),
                 Expanded(
@@ -131,7 +132,7 @@ class SetRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: F.settingsTitle.copyWith(
+                        style: (inheritedLook ? F.settingsTitle : F.body).copyWith(
                           color: danger ? p.on(C.red) : p.ink,
                           fontWeight: FontWeight.w600,
                         ),
@@ -202,6 +203,7 @@ class SetRow extends StatelessWidget {
 /// A titled card of [SetRow]s, hairline-separated.
 Widget settingsGroup(BuildContext c, String title, List<Widget> rows) {
   final p = P.of(c);
+  final koopLayout = KoopPageBody.usesLargeTitle(c);
   return Padding(
     padding: EdgeInsets.only(bottom: Look.compact ? S.x4 : S.x6),
     child: Column(
@@ -212,14 +214,15 @@ Widget settingsGroup(BuildContext c, String title, List<Widget> rows) {
           child: Semantics(
             header: true,
             child: Text(
-              title.toUpperCase(),
+              koopLayout ? title : title.toUpperCase(),
               semanticsLabel: title,
-              style: (Look.whoop ? F.section : F.over)
+              style: (koopLayout ? F.label : Look.whoop ? F.section : F.over)
                   .copyWith(color: p.ink2),
             ),
           ),
         ),
         Surface(
+          color: koopLayout ? p.card : null,
           pad: const EdgeInsets.symmetric(horizontal: S.x4),
           child: Column(
             children: [
@@ -401,113 +404,103 @@ class ProfileHomeView extends StatelessWidget {
     final s = stats;
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.profileTitle ?? 'Profile'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                const SizedBox(height: S.x4),
-                _ProfileHero(stats: s, onEdit: onEdit),
-                const SizedBox(height: S.x5),
-                settingsGroup(c, l?.profileQuickAccessGroup ?? 'Quick access', [
-                  SetRow(LucideIcons.watch, C.blue,
-                      l?.profileMyDevices ?? 'My devices',
-                      sub: s == null
-                          ? ''
-                          : (l?.profileSourcesCount(s.sources) ??
-                              '${s.sources} source${s.sources == 1 ? '' : 's'}'),
-                      onTap: onDevices),
-                  SetRow(LucideIcons.userPen, C.purple,
-                      l?.profileEditProfile ?? 'Edit profile',
-                      sub: l?.profileEditProfileSub ??
-                          'Sex, age, height, weight',
-                      onTap: onEdit),
-                  // THE ONLY DOOR TO THE COACH'S SETUP, and it has to be —
-                  // Home's sparkles button is now gated on `coachReady`, so on
-                  // a fresh install there is no icon to find it behind. It
-                  // belongs here anyway: a model, a base URL and a key are
-                  // settings, and the coach's own overflow menu offering the
-                  // same form was two doors onto one state.
-                  //
-                  // `watch` rather than `read` so the sub-line stops saying
-                  // "Not set up" the moment it is.
-                  Builder(builder: (c) => SetRow(
-                      LucideIcons.sparkles, C.purple,
-                      AppLocalizations.of(c)?.profileAiCoach ?? 'AI coach',
-                      sub: coachSubtitle(c) ??
-                          (AppLocalizations.of(c)?.profileNotSetUp ??
-                              'Not set up'),
-                      onTap: onCoach)),
-                  Builder(builder: (c) => SetRow(
-                      LucideIcons.languages, C.blue,
-                      AppLocalizations.of(c)?.profileLanguage ?? 'Language',
-                      sub: _languageLabel(c, c.watch<LocaleController>().code),
-                      onTap: () => _pickLanguage(c))),
-                ]),
-                settingsGroup(c, l?.profileYourDataGroup ?? 'Your data', [
-                  SetRow(LucideIcons.heartPulse, C.green, 'App health',
-                      sub: 'Is the band syncing, did last night sync, battery, '
-                          'cloud',
-                      onTap: onHealth),
-                  SetRow(LucideIcons.gitCompare, C.blue, 'Koop vs WHOOP',
-                      sub: 'Your nights side by side with a WHOOP export',
-                      onTap: onCompare),
-                  // Koop Cloud: signed in or not, and how fresh — the same
-                  // line More shows, opening the same screen.
-                  ListenableBuilder(
-                    listenable: CloudSync.instance,
-                    builder: (c, _) {
-                      final cs = CloudSync.instance;
-                      return SetRow(LucideIcons.cloud, C.teal, 'Koop Cloud',
-                          sub: !cs.on
-                              ? 'Sign in with Google to use Koop on more phones'
-                              : cs.busy
-                                  ? 'Syncing…'
-                                  : cs.lastError ??
-                                      cloudAgo(cs.role == CloudRole.send
-                                          ? cs.lastUp
-                                          : cs.remoteSeen),
-                          onTap: onCloud);
-                    },
-                  ),
-                  SetRow(LucideIcons.database, C.green,
-                      l?.profileStorage ?? 'Storage',
-                      value: s?.storageBytes == null
-                          ? ''
-                          : formatBytes(s!.storageBytes!),
-                      chevron: false),
-                  SetRow(LucideIcons.settings, C.n500,
-                      l?.profileMoreSettings ?? 'More settings',
-                      // `From $storeName` used to sit on Quick access too. It
-                      // came off: height, weight and workouts already moved to
-                      // the screens they fill, and what is left — a resting
-                      // heart rate the app does not use yet, plus readings from
-                      // instruments this band does not have — is not quick and
-                      // is not accessed often. It keeps its one door here, and
-                      // this line names it so the door is findable.
-                      sub: l?.profileMoreSettingsSub(storeName) ??
-                          'Import from $storeName, export, backup, units, '
-                              'privacy, reset',
-                      onTap: onSettings),
-                ]),
-                // Koop's own source, and the project it is built on — named
-                // because the MIT licence asks for it, not as a community door.
-                settingsGroup(c, 'About Koop', [
-                  SetRow.brand(brandGlyph('assets/icons/github.svg'), C.n500,
-                      'Source code',
-                      sub: 'Koop is open source, built on OpenStrap edge '
-                          '(MIT licence)',
-                      onTap: () => open3rdPartyLink(kGithubUrl)),
-                ]),
-              ],
+      body: KoopPageBody(
+        title: l?.profileTitle ?? 'Profile',
+        children: [
+          if (!KoopPageBody.usesLargeTitle(c)) const SizedBox(height: S.x4),
+          _ProfileHero(stats: s, onEdit: onEdit),
+          const SizedBox(height: S.x5),
+          settingsGroup(c, l?.profileQuickAccessGroup ?? 'Quick access', [
+            SetRow(LucideIcons.watch, C.blue,
+                l?.profileMyDevices ?? 'My devices',
+                sub: s == null
+                    ? ''
+                    : (l?.profileSourcesCount(s.sources) ??
+                        '${s.sources} source${s.sources == 1 ? '' : 's'}'),
+                onTap: onDevices),
+            SetRow(LucideIcons.userPen, C.purple,
+                l?.profileEditProfile ?? 'Edit profile',
+                sub: l?.profileEditProfileSub ??
+                    'Sex, age, height, weight',
+                onTap: onEdit),
+            // THE ONLY DOOR TO THE COACH'S SETUP, and it has to be —
+            // Home's sparkles button is now gated on `coachReady`, so on
+            // a fresh install there is no icon to find it behind. It
+            // belongs here anyway: a model, a base URL and a key are
+            // settings, and the coach's own overflow menu offering the
+            // same form was two doors onto one state.
+            //
+            // `watch` rather than `read` so the sub-line stops saying
+            // "Not set up" the moment it is.
+            Builder(builder: (c) => SetRow(
+                LucideIcons.sparkles, C.purple,
+                AppLocalizations.of(c)?.profileAiCoach ?? 'AI coach',
+                sub: coachSubtitle(c) ??
+                    (AppLocalizations.of(c)?.profileNotSetUp ??
+                        'Not set up'),
+                onTap: onCoach)),
+            Builder(builder: (c) => SetRow(
+                LucideIcons.languages, C.blue,
+                AppLocalizations.of(c)?.profileLanguage ?? 'Language',
+                sub: _languageLabel(c, c.watch<LocaleController>().code),
+                onTap: () => _pickLanguage(c))),
+          ]),
+          settingsGroup(c, l?.profileYourDataGroup ?? 'Your data', [
+            SetRow(LucideIcons.heartPulse, C.green, 'App health',
+                sub: 'Is the band syncing, did last night sync, battery, '
+                    'cloud',
+                onTap: onHealth),
+            SetRow(LucideIcons.gitCompare, C.blue, 'Koop vs WHOOP',
+                sub: 'Your nights side by side with a WHOOP export',
+                onTap: onCompare),
+            // Koop Cloud: signed in or not, and how fresh — the same
+            // line More shows, opening the same screen.
+            ListenableBuilder(
+              listenable: CloudSync.instance,
+              builder: (c, _) {
+                final cs = CloudSync.instance;
+                return SetRow(LucideIcons.cloud, C.teal, 'Koop Cloud',
+                    sub: !cs.on
+                        ? 'Sign in with Google to use Koop on more phones'
+                        : cs.busy
+                            ? 'Syncing…'
+                            : cs.lastError ??
+                                cloudAgo(cs.role == CloudRole.send
+                                    ? cs.lastUp
+                                    : cs.remoteSeen),
+                    onTap: onCloud);
+              },
             ),
-          ),
-        ]),
+            SetRow(LucideIcons.database, C.green,
+                l?.profileStorage ?? 'Storage',
+                value: s?.storageBytes == null
+                    ? ''
+                    : formatBytes(s!.storageBytes!),
+                chevron: false),
+            SetRow(LucideIcons.settings, C.n500,
+                l?.profileMoreSettings ?? 'More settings',
+                // `From $storeName` used to sit on Quick access too. It
+                // came off: height, weight and workouts already moved to
+                // the screens they fill, and what is left — a resting
+                // heart rate the app does not use yet, plus readings from
+                // instruments this band does not have — is not quick and
+                // is not accessed often. It keeps its one door here, and
+                // this line names it so the door is findable.
+                sub: l?.profileMoreSettingsSub(storeName) ??
+                    'Import from $storeName, export, backup, units, '
+                        'privacy, reset',
+                onTap: onSettings),
+          ]),
+          // Koop's own source, and the project it is built on — named
+          // because the MIT licence asks for it, not as a community door.
+          settingsGroup(c, 'About Koop', [
+            SetRow.brand(brandGlyph('assets/icons/github.svg'), C.n500,
+                'Source code',
+                sub: 'Koop is open source, built on OpenStrap edge '
+                    '(MIT licence)',
+                onTap: () => open3rdPartyLink(kGithubUrl)),
+          ]),
+        ],
       ),
     );
   }
@@ -577,6 +570,7 @@ class _ProfileHero extends StatelessWidget {
     return Surface(
       onTap: onEdit,
       semanticLabel: '$shownName. $status. Edit profile',
+      color: KoopPageBody.usesLargeTitle(c) ? p.card : null,
       pad: const EdgeInsets.all(S.x5),
       child: bigText(c) ? Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -81,9 +81,9 @@ class _RecordsScreenState extends State<RecordsScreen> {
     return detailScaffold(c, 'Personal records', [
       const SizedBox(height: S.x2),
       Text(
-          'Your best from the days your band measured. Imported days are not '
-          'counted. Each record needs $kRecordMinDays days of that number.',
-          style: F.cap.copyWith(color: p.ink3)),
+          'Personal bests from your band. Each metric needs at least '
+          '$kRecordMinDays measured days.',
+          style: F.body.copyWith(color: p.ink2)),
       const SizedBox(height: S.x4),
       if (r == null)
         const Padding(
@@ -103,7 +103,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
           ),
           const SizedBox(height: S.x3),
         ],
-    ]);
+    ], showCoach: false);
   }
 
   String _fmt(int i, double v) => kRecordMetrics[i].$1 == 'tst_min'
@@ -146,6 +146,7 @@ class RecordTile extends StatelessWidget {
     final v = value;
     return Surface(
       onTap: onTap,
+      color: KoopPageBody.usesLargeTitle(c) ? p.card : null,
       semanticLabel: v == null
           ? '$name: needs $kRecordMinDays days'
           : '$name: $v $unit on ${prettyDayLabel(date)}',
@@ -166,12 +167,11 @@ class RecordTile extends StatelessWidget {
                 Text(name,
                     style: F.body.copyWith(
                         color: p.ink, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(
-                    v == null
-                        ? 'Building from your measured days'
-                        : 'Set ${prettyDayLabel(date)}',
-                    style: F.cap.copyWith(color: p.ink3)),
+                if (v != null && date != null) ...[
+                  const SizedBox(height: 2),
+                  Text('Set ${prettyDayLabel(date)}',
+                      style: F.cap.copyWith(color: p.ink3)),
+                ],
               ],
             ),
           ),

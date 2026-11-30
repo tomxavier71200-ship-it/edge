@@ -459,6 +459,13 @@ class F {
       height: 34 / 25,
       fontWeight: FontWeight.w700,
       letterSpacing: -.5);
+  static const pageTitle = TextStyle(
+      fontFamily: _f,
+      fontFamilyFallback: _fb,
+      fontSize: 33,
+      height: 1.12,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -.85);
   static const t2 = TextStyle(
       fontFamily: _f,
       fontFamilyFallback: _fb,

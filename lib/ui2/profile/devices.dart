@@ -373,93 +373,87 @@ class _SignalPriorityScreenState extends State<SignalPriorityScreen> {
     final l = AppLocalizations.of(c);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.devicesWhichSourceWins ?? 'Which source wins'),
-          ),
+      body: KoopPageBody(
+        title: l?.devicesWhichSourceWins ?? 'Which source wins',
+        children: [
           if (_loading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
-          else
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-                children: [
-                  for (final sig in _signals) ...[
-                    Section(
-                      signalDisplayName(c, sig),
-                      Column(children: [
-                        ReorderableListView(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          // `onReorderItem` replaces this only from Flutter
-                          // 3.47; CI builds on 3.41.6, which lacks it.
-                          // ignore: deprecated_member_use
-                          onReorder: (from, to) async {
-                            final ids = [...?_order[sig]];
-                            // ReorderableListView's `to` is the index BEFORE removal.
-                            ids.insert(
-                                to > from ? to - 1 : to, ids.removeAt(from));
-                            try {
-                              await LocalDb.setSignalPriority(sig, ids);
-                            } catch (_) {
-                              // The stored order is unchanged, so leave the
-                              // list where it was rather than showing an order
-                              // nothing persisted. Same shape as `_saveRpe`.
-                              if (mounted) await _sayNotSaved();
-                              return;
-                            }
-                            if (!mounted) return;
-                            setState(() {
-                              _order = {..._order, sig: ids};
-                              _userSet = {..._userSet, sig.name};
-                            });
-                          },
-                          children: [
-                            for (final id in _order[sig] ?? const <String>[])
-                              ListTile(
-                                key: ValueKey(id),
-                                title: Text(_labels[id] ?? id),
-                              ),
-                          ],
+            const Padding(
+              padding: EdgeInsets.only(top: S.x8),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            for (final sig in _signals) ...[
+              Section(
+                signalDisplayName(c, sig),
+                Column(children: [
+                  ReorderableListView(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    // `onReorderItem` replaces this only from Flutter
+                    // 3.47; CI builds on 3.41.6, which lacks it.
+                    // ignore: deprecated_member_use
+                    onReorder: (from, to) async {
+                      final ids = [...?_order[sig]];
+                      // ReorderableListView's `to` is the index BEFORE removal.
+                      ids.insert(
+                          to > from ? to - 1 : to, ids.removeAt(from));
+                      try {
+                        await LocalDb.setSignalPriority(sig, ids);
+                      } catch (_) {
+                        // The stored order is unchanged, so leave the
+                        // list where it was rather than showing an order
+                        // nothing persisted. Same shape as `_saveRpe`.
+                        if (mounted) await _sayNotSaved();
+                        return;
+                      }
+                      if (!mounted) return;
+                      setState(() {
+                        _order = {..._order, sig: ids};
+                        _userSet = {..._userSet, sig.name};
+                      });
+                    },
+                    children: [
+                      for (final id in _order[sig] ?? const <String>[])
+                        ListTile(
+                          key: ValueKey(id),
+                          title: Text(_labels[id] ?? id),
                         ),
-                        if (_userSet.contains(sig.name))
-                          Pressable(
-                            onTap: () async {
-                              try {
-                                await LocalDb.clearSignalPriority(sig);
-                              } catch (_) {
-                                if (mounted) await _sayNotSaved();
-                                return;
-                              }
-                              await _load();
-                            },
-                            semanticLabel: 'Reset ${signalDisplayName(c, sig)} '
-                                'to the default order',
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: S.x2),
-                              child: Text(
-                                l?.devicesResetToDefault ??
-                                    'Back to the default order',
-                                style: F.cap.copyWith(color: p.on(C.blue)),
-                              ),
-                            ),
-                          ),
-                      ]),
-                    ),
-                    const SizedBox(height: S.x4),
-                  ],
-                  Text(
-                    l?.metricDetailHistoryKeepsSource ??
-                        'Days already finished keep the source they were '
-                            'calculated with.',
-                    style: F.over.copyWith(color: p.ink3),
+                    ],
                   ),
-                ],
+                  if (_userSet.contains(sig.name))
+                    Pressable(
+                      onTap: () async {
+                        try {
+                          await LocalDb.clearSignalPriority(sig);
+                        } catch (_) {
+                          if (mounted) await _sayNotSaved();
+                          return;
+                        }
+                        await _load();
+                      },
+                      semanticLabel: 'Reset ${signalDisplayName(c, sig)} '
+                          'to the default order',
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: S.x2),
+                        child: Text(
+                          l?.devicesResetToDefault ??
+                              'Back to the default order',
+                          style: F.cap.copyWith(color: p.on(C.blue)),
+                        ),
+                      ),
+                    ),
+                ]),
               ),
+              const SizedBox(height: S.x4),
+            ],
+            Text(
+              l?.metricDetailHistoryKeepsSource ??
+                  'Days already finished keep the source they were '
+                      'calculated with.',
+              style: F.over.copyWith(color: p.ink3),
             ),
-        ]),
+          ],
+        ],
       ),
     );
   }
@@ -1538,107 +1532,96 @@ class MyDevicesView extends StatelessWidget {
     final l = AppLocalizations.of(c);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.devicesMySources ?? 'My sources'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                // FIRST, in the tier-2 slot the missing band would occupy —
-                // not appended under the phone. Someone who has just forgotten
-                // a band is here to add one, and the row they can see is not
-                // the one they came for.
-                if (!hasBand) ...[
-                  StatusCard(
-                    phoneCounting
-                        ? (l?.devicesNoBandPaired ?? 'No band is paired')
-                        : (l?.devicesNothingMeasuringYet ??
-                            'Nothing is measuring yet'),
-                    phoneCounting
-                        ? (l?.devicesPhoneCountingBody ??
-                            'The phone counts steps and nothing else. Heart '
-                                'rate, sleep, recovery and temperature all abstain '
-                                'until a band is paired.')
-                        : (l?.devicesNothingMeasuringBody ??
-                            'No band is paired and no phone steps are arriving, '
-                                'so every metric in the app will abstain rather '
-                                'than estimate.'),
-                    fix: l?.devicesPairABand ?? 'Pair a band',
-                    icon: LucideIcons.watch,
-                    onFix: onPair,
-                  ),
-                  if (sources.isNotEmpty) const SizedBox(height: S.x3),
-                ],
-                if (hasBand &&
-                    localizedStatus != null &&
-                    localizedStatus.condition != BandCondition.disconnected) ...[
-                  _BandConnectionCard(localizedStatus),
-                  const SizedBox(height: S.x5),
-                ],
-                // LIVE — the first of the two buckets. Only drawn when there is
-                // something in it: a heading over nothing is the empty rung
-                // problem again, one level up.
-                if (sources.isNotEmpty) ...[
-                  Text(l?.devicesLive ?? 'LIVE', style: F.over.copyWith(color: p.ink3)),
-                  const SizedBox(height: S.x3),
-                ],
-                for (final s in sources) ...[
-                  SourceRow(s, onTap: () => goto(c, DeviceDetail(s))),
-                  const SizedBox(height: S.x3),
-                ],
-                // At the foot of LIVE, because that is what it adds to. Not
-                // gated on having a band: a sensor is a second source, and
-                // someone with no band at all is exactly who benefits most
-                // from being able to pair one.
-                if (onAddSensor != null)
-                  Surface(
-                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                    child: SetRow(LucideIcons.plus, C.green,
-                        l?.devicesAddASensor ?? 'Add a sensor',
-                        sub: l?.devicesAddASensorSub ??
-                            'A heart-rate strap or a ring, alongside the band',
-                        onTap: onAddSensor),
-                  ),
-                // ONLY when something can actually contend. A reorder screen
-                // over one device is a control with nothing to order, which is
-                // the empty-rung problem this screen already refuses (§6.5).
-                if (contendedSignals.isNotEmpty && onSignalPriority != null) ...[
-                  const SizedBox(height: S.x3),
-                  Surface(
-                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                    child: SetRow(LucideIcons.arrowUpDown, C.blue,
-                        l?.devicesWhichSourceWins ?? 'Which source wins',
-                        sub: l?.devicesWhichSourceWinsSub ??
-                            'When two of your devices measure the same thing',
-                        onTap: onSignalPriority),
-                  ),
-                ],
-                // NOT YET — removed from this screen per product decision
-                // (owner's call, live review). `kNotYet`/`NotYet` still hold
-                // the reasons and permanences below; only the render is gone.
-                const SizedBox(height: S.x5),
-                Text(l?.devicesQualityLadder ?? 'THE QUALITY LADDER',
-                    style: F.over.copyWith(color: p.ink3)),
-                const SizedBox(height: S.x3),
-                for (final t in SourceTier.values)
-                  // Every rung is drawn now, filled or not. The tier-1 rung
-                  // used to be hidden because nothing could reach it and an
-                  // unreachable empty rung is just something to go hunting
-                  // for; "Add a sensor" above is how it is reached, so an
-                  // empty one is now a genuine invitation rather than a dead
-                  // end.
-                  ...[
-                    TierRow(t, filled: sources.any((s) => s.tier == t)),
-                    const SizedBox(height: S.x3),
-                  ],
-              ],
+      body: KoopPageBody(
+        title: l?.devicesMySources ?? 'My sources',
+        children: [
+          // FIRST, in the tier-2 slot the missing band would occupy —
+          // not appended under the phone. Someone who has just forgotten
+          // a band is here to add one, and the row they can see is not
+          // the one they came for.
+          if (!hasBand) ...[
+            StatusCard(
+              phoneCounting
+                  ? (l?.devicesNoBandPaired ?? 'No band is paired')
+                  : (l?.devicesNothingMeasuringYet ??
+                      'Nothing is measuring yet'),
+              phoneCounting
+                  ? (l?.devicesPhoneCountingBody ??
+                      'The phone counts steps and nothing else. Heart '
+                          'rate, sleep, recovery and temperature all abstain '
+                          'until a band is paired.')
+                  : (l?.devicesNothingMeasuringBody ??
+                      'No band is paired and no phone steps are arriving, '
+                          'so every metric in the app will abstain rather '
+                          'than estimate.'),
+              fix: l?.devicesPairABand ?? 'Pair a band',
+              icon: LucideIcons.watch,
+              onFix: onPair,
             ),
-          ),
-        ]),
+            if (sources.isNotEmpty) const SizedBox(height: S.x3),
+          ],
+          if (hasBand && localizedStatus != null &&
+              localizedStatus.condition != BandCondition.disconnected) ...[
+            _BandConnectionCard(localizedStatus),
+            const SizedBox(height: S.x5),
+          ],
+          // LIVE — the first of the two buckets. Only drawn when there is
+          // something in it: a heading over nothing is the empty rung
+          // problem again, one level up.
+          if (sources.isNotEmpty) ...[
+            Text(l?.devicesLive ?? 'LIVE', style: F.over.copyWith(color: p.ink3)),
+            const SizedBox(height: S.x3),
+          ],
+          for (final s in sources) ...[
+            SourceRow(s, onTap: () => goto(c, DeviceDetail(s))),
+            const SizedBox(height: S.x3),
+          ],
+          // At the foot of LIVE, because that is what it adds to. Not
+          // gated on having a band: a sensor is a second source, and
+          // someone with no band at all is exactly who benefits most
+          // from being able to pair one.
+          if (onAddSensor != null)
+            Surface(
+              pad: const EdgeInsets.symmetric(horizontal: S.x4),
+              child: SetRow(LucideIcons.plus, C.green,
+                  l?.devicesAddASensor ?? 'Add a sensor',
+                  sub: l?.devicesAddASensorSub ??
+                      'A heart-rate strap or a ring, alongside the band',
+                  onTap: onAddSensor),
+            ),
+          // ONLY when something can actually contend. A reorder screen
+          // over one device is a control with nothing to order, which is
+          // the empty-rung problem this screen already refuses (§6.5).
+          if (contendedSignals.isNotEmpty && onSignalPriority != null) ...[
+            const SizedBox(height: S.x3),
+            Surface(
+              pad: const EdgeInsets.symmetric(horizontal: S.x4),
+              child: SetRow(LucideIcons.arrowUpDown, C.blue,
+                  l?.devicesWhichSourceWins ?? 'Which source wins',
+                  sub: l?.devicesWhichSourceWinsSub ??
+                      'When two of your devices measure the same thing',
+                  onTap: onSignalPriority),
+            ),
+          ],
+          // NOT YET — removed from this screen per product decision
+          // (owner's call, live review). `kNotYet`/`NotYet` still hold
+          // the reasons and permanences below; only the render is gone.
+          const SizedBox(height: S.x5),
+          Text(l?.devicesQualityLadder ?? 'THE QUALITY LADDER',
+              style: F.over.copyWith(color: p.ink3)),
+          const SizedBox(height: S.x3),
+          for (final t in SourceTier.values)
+            // Every rung is drawn now, filled or not. The tier-1 rung
+            // used to be hidden because nothing could reach it and an
+            // unreachable empty rung is just something to go hunting
+            // for; "Add a sensor" above is how it is reached, so an
+            // empty one is now a genuine invitation rather than a dead
+            // end.
+            ...[
+              TierRow(t, filled: sources.any((s) => s.tier == t)),
+              const SizedBox(height: S.x3),
+            ],
+        ],
       ),
     );
   }
@@ -2634,227 +2617,229 @@ class DeviceDetailView extends StatelessWidget {
     final fault =
         localizedStatus?.isFault == true ? localizedStatus : null;
     final calibration = calibrationDisclosure(s);
+    final koopLayout = KoopPageBody.usesLargeTitle(c);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(''),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                Center(
-                  child: Container(
-                    width: 120,
-                    height: 120,
-                    alignment: Alignment.center,
-                    decoration:
-                        BoxDecoration(color: p.card2, borderRadius: R.rXxl),
-                    child: Icon(s.icon, size: 54, color: p.ink2),
-                  ),
-                ),
-                const SizedBox(height: S.x5),
-                Center(child: Text(s.name, style: F.t2.copyWith(color: p.ink))),
-                const SizedBox(height: S.x2),
-                // A fault names itself in the card below; repeating its title
-                // here would say the same thing twice in two type sizes.
-                if (fault == null)
-                  Center(
-                      child: Text(
-                          localizedStatus?.title ?? _localizedSourceState(c, s),
-                          style: F.cap.copyWith(
-                              color: s.connected ? p.on(C.green) : p.ink3))),
-                const SizedBox(height: S.x6),
-                if (fault != null) ...[
-                  StatusCard(fault.title, fault.reason,
-                      fix: fault.fix ?? '', icon: LucideIcons.bluetoothOff),
-                  const SizedBox(height: S.x5),
-                ],
-                if (s.tier case final t?) ...[
-                  TierRow(t, filled: true),
-                  const SizedBox(height: S.x5),
-                ],
-                // A PAIRED SENSOR'S OWN CARD, not the band block below. It has
-                // no advertising name it owns, no battery this app reads and
-                // nothing to buzz — and it has the one thing a user needs
-                // before they trust the row at all: what is captured, and what
-                // is calculated from it. Today the answer to the second is
-                // NOTHING, for every sensor, and that has to be on the screen
-                // rather than inferred from a metric quietly still abstaining.
-                if (!s.isBand && s.deviceId != null) ...[
-                  Surface(
-                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                    child: Column(children: [
-                      SetRow(LucideIcons.flaskConical, C.orange,
-                          l?.devicesSupport ?? 'Support',
-                          value: l?.devicesExperimental ?? 'Experimental',
-                          sub: l?.devicesSensorExperimentalSub ??
-                              'Decoded from the protocol, never checked '
-                                  'against the hardware — nobody here owns one.',
-                          chevron: false),
-                      Divider(color: p.line, height: 1),
-                      SetRow(LucideIcons.database, C.teal,
-                          l?.devicesWhatItDoes ?? 'What it does',
-                          sub: s.tier == null
-                              ? (l?.devicesWhatItDoesUnranked ??
-                                  'Everything it sends is stored and attributed '
-                                      'to it. Nothing in the app is calculated '
-                                      'from it yet.')
-                              : (l?.devicesWhatItDoesRanked ??
-                                  'Beat timing is stored and attributed to it '
-                                      'during a workout. Nothing in the app is '
-                                      'calculated from it yet.'),
-                          chevron: false),
-                      Divider(color: p.line, height: 1),
-                      SetRow(LucideIcons.refreshCw, C.purple,
-                          l?.devicesLastData ?? 'Last data',
-                          value: last == null ? '' : formatDayTime(last, l),
-                          sub: last == null
-                              ? (l?.devicesNothingBankedYet ?? 'Nothing banked yet')
-                              : '',
-                          chevron: false),
-                      // MANUAL, and only for a sensor that holds history.
-                      // A strap has no flash and nothing to fetch; a ring
-                      // does, and putting it on a schedule would have it
-                      // contending for the radio with the band's own link
-                      // for no reason a user asked for.
-                      if (onSync != null) ...[
-                        Divider(color: p.line, height: 1),
-                        SetRow(LucideIcons.downloadCloud, C.blue,
-                            l?.devicesSyncNow ?? 'Sync now',
-                            // Only Oura genuinely fetches held history off a
-                            // cursor; every other `onSync` wired today is a
-                            // bounded listen window with no request and no
-                            // stored-history drain — see e.g.
-                            // `Id115Link.sync()`, `MakibesHr3Link.sync()`,
-                            // `Smaq2ossLink.sync()`, `Tlw64Link.sync()`,
-                            // `Watch9Link.sync()` and `XWatchLink.sync()`.
-                            // Claiming a "fetch" for those would be a promise
-                            // the connect does not keep.
-                            sub: s.family == 'oura'
-                                ? (l?.devicesSyncNowSub ??
-                                    'Fetch whatever it has been holding')
-                                : (l?.devicesSyncNowSubListen ??
-                                    'Listen for whatever it sends right now'),
-                            onTap: onSync),
-                      ],
-                    ]),
-                  ),
-                  const SizedBox(height: S.x5),
-                ],
-                // Band rows only. The phone has no radio link and no battery
-                // this app can read, so "Not reported since the last
-                // connection" named a connection it does not have — on the
-                // exact screen someone lands on when phone steps are silently
-                // failing, where the answer is the permission, not a battery.
-                if (s.isBand)
-                  Surface(
-                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                    child: Column(children: [
-                      // The name is the band's own advertising name, written
-                      // to the strap — not a phone-side label. So it is only
-                      // editable on a live link, and the row says so rather
-                      // than opening an editor whose save cannot land.
-                      SetRow(LucideIcons.tag, C.blue, l?.devicesName ?? 'Name',
-                          value: s.name,
-                          sub: onRename == null
-                              ? (l?.devicesConnectToRename ??
-                                  'Connect to the band to change it')
-                              : '',
-                          chevron: onRename != null,
-                          onTap: onRename),
-                      Divider(color: p.line, height: 1),
-                      SetRow(LucideIcons.batteryMedium, C.green,
-                          l?.devicesBattery ?? 'Battery',
-                          value: battery == null ? '' : '${battery.round()}%',
-                          // L11 — the band's own charge history, on the row
-                          // that already exists rather than a new one. Within
-                          // THIS band only: `charge_cycles` counts times it went
-                          // on the charger, not full cycles, and the millivolts
-                          // are the highest reading seen while charging — so
-                          // neither is ever put against a cell spec, turned
-                          // into a percentage of original capacity, or read as
-                          // "replace the battery".
-                          //
-                          // Both were structurally blank until schema 45: the
-                          // voltage had no writer at all, so this line has shown
-                          // nothing on every install there has ever been.
-                          sub: battery == null
-                              ? (l?.devicesBatteryNotReported ??
-                                  'Not reported since the last connection')
-                              : [
-                                  if (s.charging) (l?.devicesCharging ?? 'Charging'),
-                                  ?_timeLeft(forecast),
-                                  ?_chargeHistory(health),
-                                ].join(' · '),
-                          chevron: false),
-                      Divider(color: p.line, height: 1),
-                      // Live, not a stored reading: present only while the
-                      // band is actually streaming, and gone the moment it
-                      // stops.
-                      if (liveHr != null) ...[
-                        SetRow(LucideIcons.heartPulse, C.red,
-                            l?.devicesHeartRate ?? 'Heart rate',
-                            value: '$liveHr bpm',
-                            sub: l?.devicesRightNow ?? 'Right now',
-                            chevron: false),
-                        Divider(color: p.line, height: 1),
-                      ],
-                      SetRow(LucideIcons.refreshCw, C.purple,
-                          l?.devicesLastData ?? 'Last data',
-                          value: last == null ? '' : formatDayTime(last, l),
-                          sub: last == null
-                              ? (l?.devicesNothingBankedYet ?? 'Nothing banked yet')
-                              : '',
-                          chevron: false),
-                      if (calibration != null) ...[
-                        Divider(color: p.line, height: 1),
-                        SetRow(LucideIcons.sliders, C.teal,
-                            l?.devicesCalibration ?? 'Calibration',
-                            value: calibration.$1,
-                            sub: calibration.$2,
-                            chevron: false),
-                      ],
-                      // WHO HAS CHECKED, not how good the numbers are. Said
-                      // here rather than only as a word on the list row,
-                      // because "experimental" without the reason reads as a
-                      // disclaimer instead of a fact about this band.
-                      if (s.experimental) ...[
-                        Divider(color: p.line, height: 1),
-                        SetRow(LucideIcons.flaskConical, C.orange,
-                            l?.devicesSupport ?? 'Support',
-                            value: l?.devicesExperimental ?? 'Experimental',
-                            sub: l?.devicesBandExperimentalSub ??
-                                'This band is decoded but nobody here has worn '
-                                    'one. Its numbers have not been checked against '
-                                    'the hardware, only against the protocol.',
-                            chevron: false),
-                      ],
-                      if (onFind != null) ...[
-                        Divider(color: p.line, height: 1),
-                        SetRow(LucideIcons.bellRing, C.orange,
-                            l?.devicesBuzzTheBand ?? 'Buzz the band',
-                            sub: l?.devicesFindItByFeel ?? 'Find it by feel',
-                            chevron: false,
-                            onTap: onFind),
-                      ],
-                    ]),
-                  ),
-                const SizedBox(height: S.x5),
-                if (onForget != null)
-                  Surface(
-                    pad: const EdgeInsets.symmetric(horizontal: S.x4),
-                    child: SetRow(LucideIcons.trash2, C.red,
-                        l?.devicesForgetThisBand ?? 'Forget this band',
-                        danger: true, chevron: false, onTap: onForget),
-                  ),
-              ],
+      body: KoopPageBody(
+        title: koopLayout ? s.name : '',
+        children: [
+          if (koopLayout) ...[
+            if (localizedStatus != null)
+              _BandConnectionCard(localizedStatus)
+            else
+              Surface(
+                color: p.card,
+                pad: const EdgeInsets.symmetric(horizontal: S.x4),
+                child: SetRow(s.icon, C.blue, _localizedSourceState(c, s),
+                    sub: s.kind, chevron: false),
+              ),
+            const SizedBox(height: S.x5),
+          ] else ...[
+            Center(
+              child: Container(
+                width: 120,
+                height: 120,
+                alignment: Alignment.center,
+                decoration:
+                    BoxDecoration(color: p.card2, borderRadius: R.rXxl),
+                child: Icon(s.icon, size: 54, color: p.ink2),
+              ),
             ),
-          ),
-        ]),
+            const SizedBox(height: S.x5),
+            Center(child: Text(s.name, style: F.t2.copyWith(color: p.ink))),
+            const SizedBox(height: S.x2),
+            if (fault == null)
+              Center(
+                  child: Text(
+                      localizedStatus?.title ?? _localizedSourceState(c, s),
+                      style: F.cap.copyWith(
+                          color: s.connected ? p.on(C.green) : p.ink3))),
+            const SizedBox(height: S.x6),
+            if (fault != null) ...[
+              StatusCard(fault.title, fault.reason,
+                  fix: fault.fix ?? '', icon: LucideIcons.bluetoothOff),
+              const SizedBox(height: S.x5),
+            ],
+          ],
+          if (s.tier case final t?) ...[
+            TierRow(t, filled: true),
+            const SizedBox(height: S.x5),
+          ],
+          // A PAIRED SENSOR'S OWN CARD, not the band block below. It has
+          // no advertising name it owns, no battery this app reads and
+          // nothing to buzz — and it has the one thing a user needs
+          // before they trust the row at all: what is captured, and what
+          // is calculated from it. Today the answer to the second is
+          // NOTHING, for every sensor, and that has to be on the screen
+          // rather than inferred from a metric quietly still abstaining.
+          if (!s.isBand && s.deviceId != null) ...[
+            Surface(
+              pad: const EdgeInsets.symmetric(horizontal: S.x4),
+              child: Column(children: [
+                SetRow(LucideIcons.flaskConical, C.orange,
+                    l?.devicesSupport ?? 'Support',
+                    value: l?.devicesExperimental ?? 'Experimental',
+                    sub: l?.devicesSensorExperimentalSub ??
+                        'Decoded from the protocol, never checked '
+                            'against the hardware — nobody here owns one.',
+                    chevron: false),
+                Divider(color: p.line, height: 1),
+                SetRow(LucideIcons.database, C.teal,
+                    l?.devicesWhatItDoes ?? 'What it does',
+                    sub: s.tier == null
+                        ? (l?.devicesWhatItDoesUnranked ??
+                            'Everything it sends is stored and attributed '
+                                'to it. Nothing in the app is calculated '
+                                'from it yet.')
+                        : (l?.devicesWhatItDoesRanked ??
+                            'Beat timing is stored and attributed to it '
+                                'during a workout. Nothing in the app is '
+                                'calculated from it yet.'),
+                    chevron: false),
+                Divider(color: p.line, height: 1),
+                SetRow(LucideIcons.refreshCw, C.purple,
+                    l?.devicesLastData ?? 'Last data',
+                    value: last == null ? '' : formatDayTime(last, l),
+                    sub: last == null
+                        ? (l?.devicesNothingBankedYet ?? 'Nothing banked yet')
+                        : '',
+                    chevron: false),
+                // MANUAL, and only for a sensor that holds history.
+                // A strap has no flash and nothing to fetch; a ring
+                // does, and putting it on a schedule would have it
+                // contending for the radio with the band's own link
+                // for no reason a user asked for.
+                if (onSync != null) ...[
+                  Divider(color: p.line, height: 1),
+                  SetRow(LucideIcons.downloadCloud, C.blue,
+                      l?.devicesSyncNow ?? 'Sync now',
+                      // Only Oura genuinely fetches held history off a
+                      // cursor; every other `onSync` wired today is a
+                      // bounded listen window with no request and no
+                      // stored-history drain — see e.g.
+                      // `Id115Link.sync()`, `MakibesHr3Link.sync()`,
+                      // `Smaq2ossLink.sync()`, `Tlw64Link.sync()`,
+                      // `Watch9Link.sync()` and `XWatchLink.sync()`.
+                      // Claiming a "fetch" for those would be a promise
+                      // the connect does not keep.
+                      sub: s.family == 'oura'
+                          ? (l?.devicesSyncNowSub ??
+                              'Fetch whatever it has been holding')
+                          : (l?.devicesSyncNowSubListen ??
+                              'Listen for whatever it sends right now'),
+                      onTap: onSync),
+                ],
+              ]),
+            ),
+            const SizedBox(height: S.x5),
+          ],
+          // Band rows only. The phone has no radio link and no battery
+          // this app can read, so "Not reported since the last
+          // connection" named a connection it does not have — on the
+          // exact screen someone lands on when phone steps are silently
+          // failing, where the answer is the permission, not a battery.
+          if (s.isBand)
+            Surface(
+              pad: const EdgeInsets.symmetric(horizontal: S.x4),
+              child: Column(children: [
+                // The name is the band's own advertising name, written
+                // to the strap — not a phone-side label. So it is only
+                // editable on a live link, and the row says so rather
+                // than opening an editor whose save cannot land.
+                SetRow(LucideIcons.tag, C.blue, l?.devicesName ?? 'Name',
+                    value: s.name,
+                    sub: onRename == null
+                        ? (l?.devicesConnectToRename ??
+                            'Connect to the band to change it')
+                        : '',
+                    chevron: onRename != null,
+                    onTap: onRename),
+                Divider(color: p.line, height: 1),
+                SetRow(LucideIcons.batteryMedium, C.green,
+                    l?.devicesBattery ?? 'Battery',
+                    value: battery == null ? '' : '${battery.round()}%',
+                    // L11 — the band's own charge history, on the row
+                    // that already exists rather than a new one. Within
+                    // THIS band only: `charge_cycles` counts times it went
+                    // on the charger, not full cycles, and the millivolts
+                    // are the highest reading seen while charging — so
+                    // neither is ever put against a cell spec, turned
+                    // into a percentage of original capacity, or read as
+                    // "replace the battery".
+                    //
+                    // Both were structurally blank until schema 45: the
+                    // voltage had no writer at all, so this line has shown
+                    // nothing on every install there has ever been.
+                    sub: battery == null
+                        ? (l?.devicesBatteryNotReported ??
+                            'Not reported since the last connection')
+                        : [
+                            if (s.charging) (l?.devicesCharging ?? 'Charging'),
+                            ?_timeLeft(forecast),
+                            ?_chargeHistory(health),
+                          ].join(' · '),
+                    chevron: false),
+                Divider(color: p.line, height: 1),
+                // Live, not a stored reading: present only while the
+                // band is actually streaming, and gone the moment it
+                // stops.
+                if (liveHr != null) ...[
+                  SetRow(LucideIcons.heartPulse, C.red,
+                      l?.devicesHeartRate ?? 'Heart rate',
+                      value: '$liveHr bpm',
+                      sub: l?.devicesRightNow ?? 'Right now',
+                      chevron: false),
+                  Divider(color: p.line, height: 1),
+                ],
+                SetRow(LucideIcons.refreshCw, C.purple,
+                    l?.devicesLastData ?? 'Last data',
+                    value: last == null ? '' : formatDayTime(last, l),
+                    sub: last == null
+                        ? (l?.devicesNothingBankedYet ?? 'Nothing banked yet')
+                        : '',
+                    chevron: false),
+                if (calibration != null) ...[
+                  Divider(color: p.line, height: 1),
+                  SetRow(LucideIcons.sliders, C.teal,
+                      l?.devicesCalibration ?? 'Calibration',
+                      value: calibration.$1,
+                      sub: calibration.$2,
+                      chevron: false),
+                ],
+                // WHO HAS CHECKED, not how good the numbers are. Said
+                // here rather than only as a word on the list row,
+                // because "experimental" without the reason reads as a
+                // disclaimer instead of a fact about this band.
+                if (s.experimental) ...[
+                  Divider(color: p.line, height: 1),
+                  SetRow(LucideIcons.flaskConical, C.orange,
+                      l?.devicesSupport ?? 'Support',
+                      value: l?.devicesExperimental ?? 'Experimental',
+                      sub: l?.devicesBandExperimentalSub ??
+                          'This band is decoded but nobody here has worn '
+                              'one. Its numbers have not been checked against '
+                              'the hardware, only against the protocol.',
+                      chevron: false),
+                ],
+                if (onFind != null) ...[
+                  Divider(color: p.line, height: 1),
+                  SetRow(LucideIcons.bellRing, C.orange,
+                      l?.devicesBuzzTheBand ?? 'Buzz the band',
+                      sub: l?.devicesFindItByFeel ?? 'Find it by feel',
+                      chevron: false,
+                      onTap: onFind),
+                ],
+              ]),
+            ),
+          const SizedBox(height: S.x5),
+          if (onForget != null)
+            Surface(
+              pad: const EdgeInsets.symmetric(horizontal: S.x4),
+              child: SetRow(LucideIcons.trash2, C.red,
+                  l?.devicesForgetThisBand ?? 'Forget this band',
+                  danger: true, chevron: false, onTap: onForget),
+            ),
+        ],
       ),
     );
   }

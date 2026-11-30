@@ -104,148 +104,132 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       canPop: !locked,
       child: Scaffold(
         backgroundColor: p.bg,
-        body: SafeArea(
-          child: Column(
-            children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: S.x4),
-                child: NavBar('Report an issue'),
-              ),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: _cloud,
-                  builder: (context, _) {
-                    final account = _cloud.on ? _cloud.email : null;
-                    final receipt = _receipt;
-                    final photo = _photo;
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(
-                        S.x4,
-                        S.x4,
-                        S.x4,
-                        S.x8,
+        body: ListenableBuilder(
+          listenable: _cloud,
+          builder: (context, _) {
+            final account = _cloud.on ? _cloud.email : null;
+            final receipt = _receipt;
+            final photo = _photo;
+            return KoopPageBody(
+              title: 'Report an issue',
+              padding: const EdgeInsets.fromLTRB(S.x4, S.x4, S.x4, S.x8),
+              children: [
+                if (receipt != null) ...[
+                  Text(
+                    'Saved to Google Drive',
+                    style: F.body.copyWith(color: p.ink),
+                  ),
+                  const SizedBox(height: S.x2),
+                  Text(
+                    'You can ask Codex to check your latest Koop issue report or paste this private link into your chat.',
+                    style: F.body.copyWith(color: p.ink2),
+                  ),
+                  const SizedBox(height: S.x4),
+                  OutlinedButton.icon(
+                    onPressed: () => _copyLink(receipt),
+                    icon: const Icon(LucideIcons.copy),
+                    label: Text(
+                      _copied ? 'Link copied' : 'Copy report link',
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    'Describe what happened. Include the date and what you expected to see.',
+                    style: F.body.copyWith(color: p.ink2),
+                  ),
+                  const SizedBox(height: S.x4),
+                  TextField(
+                    controller: _description,
+                    enabled: !locked,
+                    minLines: 4,
+                    maxLines: 8,
+                    maxLength: kIssueDescriptionLimit,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'What went wrong?',
+                      alignLabelWithHint: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() => _id = null),
+                  ),
+                  if (photo != null) ...[
+                    const SizedBox(height: S.x2),
+                    ClipRRect(
+                      borderRadius: R.rMd,
+                      child: Image.memory(
+                        photo,
+                        height: 150,
+                        fit: BoxFit.contain,
+                        cacheWidth: 480,
+                        semanticLabel: 'Attached photo',
                       ),
-                      children: [
-                        if (receipt != null) ...[
-                          Text(
-                            'Saved to Google Drive',
-                            style: F.body.copyWith(color: p.ink),
-                          ),
-                          const SizedBox(height: S.x2),
-                          Text(
-                            'You can ask Codex to check your latest Koop issue report or paste this private link into your chat.',
-                            style: F.body.copyWith(color: p.ink2),
-                          ),
-                          const SizedBox(height: S.x4),
-                          OutlinedButton.icon(
-                            onPressed: () => _copyLink(receipt),
-                            icon: const Icon(LucideIcons.copy),
-                            label: Text(
-                              _copied ? 'Link copied' : 'Copy report link',
-                            ),
-                          ),
-                        ] else ...[
-                          Text(
-                            'Describe what happened. Include the date and what you expected to see.',
-                            style: F.body.copyWith(color: p.ink2),
-                          ),
-                          const SizedBox(height: S.x4),
-                          TextField(
-                            controller: _description,
-                            enabled: !locked,
-                            minLines: 4,
-                            maxLines: 8,
-                            maxLength: kIssueDescriptionLimit,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: const InputDecoration(
-                              labelText: 'What went wrong?',
-                              alignLabelWithHint: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => setState(() => _id = null),
-                          ),
-                          if (photo != null) ...[
-                            const SizedBox(height: S.x2),
-                            ClipRRect(
-                              borderRadius: R.rMd,
-                              child: Image.memory(
-                                photo,
-                                height: 150,
-                                fit: BoxFit.contain,
-                                cacheWidth: 480,
-                                semanticLabel: 'Attached photo',
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: locked
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        _photo = null;
-                                        _id = null;
-                                        _error = null;
-                                      });
-                                    },
-                              child: const Text('Remove photo'),
-                            ),
-                          ],
-                          OutlinedButton.icon(
-                            onPressed: locked ? null : _pickPhoto,
-                            icon: const Icon(LucideIcons.image),
-                            label: Text(
-                              _picking
-                                  ? 'Opening photo…'
-                                  : photo == null
-                                  ? 'Attach a photo'
-                                  : 'Replace photo',
-                            ),
-                          ),
-                          const SizedBox(height: S.x4),
-                          Text(
-                            'Your description, selected photo and app version will be readable in your private Google Drive, under Koop → Issue reports.',
-                            style: F.cap.copyWith(color: p.ink2),
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: S.x3),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _error!,
-                                style: F.cap.copyWith(color: p.on(C.red)),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: S.x4),
-                          if (account == null)
-                            OutlinedButton(
-                              onPressed: locked
-                                  ? null
-                                  : () => goto(context, const DataScreen()),
-                              child: const Text('Connect Google in Koop Cloud'),
-                            )
-                          else ...[
-                            Text(account, style: F.cap.copyWith(color: p.ink2)),
-                            const SizedBox(height: S.x2),
-                            FilledButton(
-                              onPressed:
-                                  locked || _description.text.trim().isEmpty
-                                  ? null
-                                  : () => _send(account),
-                              child: Text(
-                                _sending
-                                    ? 'Saving report…'
-                                    : 'Save to Google Drive',
-                              ),
-                            ),
-                          ],
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+                    ),
+                    TextButton(
+                      onPressed: locked
+                          ? null
+                          : () {
+                              setState(() {
+                                _photo = null;
+                                _id = null;
+                                _error = null;
+                              });
+                            },
+                      child: const Text('Remove photo'),
+                    ),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: locked ? null : _pickPhoto,
+                    icon: const Icon(LucideIcons.image),
+                    label: Text(
+                      _picking
+                          ? 'Opening photo…'
+                          : photo == null
+                          ? 'Attach a photo'
+                          : 'Replace photo',
+                    ),
+                  ),
+                  const SizedBox(height: S.x4),
+                  Text(
+                    'Your description, selected photo and app version will be readable in your private Google Drive, under Koop → Issue reports.',
+                    style: F.cap.copyWith(color: p.ink2),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: S.x3),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        _error!,
+                        style: F.cap.copyWith(color: p.on(C.red)),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: S.x4),
+                  if (account == null)
+                    OutlinedButton(
+                      onPressed: locked
+                          ? null
+                          : () => goto(context, const DataScreen()),
+                      child: const Text('Connect Google in Koop Cloud'),
+                    )
+                  else ...[
+                    Text(account, style: F.cap.copyWith(color: p.ink2)),
+                    const SizedBox(height: S.x2),
+                    FilledButton(
+                      onPressed:
+                          locked || _description.text.trim().isEmpty
+                          ? null
+                          : () => _send(account),
+                      child: Text(
+                        _sending
+                            ? 'Saving report…'
+                            : 'Save to Google Drive',
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

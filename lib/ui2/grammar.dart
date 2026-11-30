@@ -2596,7 +2596,30 @@ class HomeHeader extends StatelessWidget {
   );
 }
 
-/// The pushed-screen header. Back → title → one optional action.
+/// Back control shared by compact headers and scrolling page titles.
+Widget pageBackButton(BuildContext context, {VoidCallback? onBack}) {
+  final p = P.of(context);
+  final ios = Theme.of(context).platform == TargetPlatform.iOS;
+  final icon = Icon(
+    Directionality.of(context) == TextDirection.rtl
+        ? LucideIcons.chevronRight
+        : LucideIcons.chevronLeft,
+    size: ios ? 20 : 24,
+    color: p.ink,
+  );
+  return Pressable(
+    onTap: onBack ?? () => Navigator.maybePop(context),
+    semanticLabel: MaterialLocalizations.of(context).backButtonTooltip,
+    child: ios
+        ? DecoratedBox(
+            decoration: BoxDecoration(color: p.card2, shape: BoxShape.circle),
+            child: SizedBox.square(dimension: 36, child: icon),
+          )
+        : icon,
+  );
+}
+
+/// The compact header for routes with controls that stay above the content.
 class NavBar extends StatelessWidget {
   final String title;
   final String sub;
@@ -2625,6 +2648,7 @@ class NavBar extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
+    final inheritedLook = Look.whoop && Theme.of(c).platform != TargetPlatform.iOS;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: Row(
@@ -2632,12 +2656,8 @@ class NavBar extends StatelessWidget {
           SizedBox(
             width: trailingWidth,
             child: Align(
-              alignment: Alignment.centerLeft,
-              child: Pressable(
-                onTap: onBack ?? () => Navigator.maybePop(c),
-                semanticLabel: 'Back',
-                child: Icon(LucideIcons.chevronLeft, size: 24, color: p.ink),
-              ),
+                alignment: AlignmentDirectional.centerStart,
+                child: pageBackButton(c, onBack: onBack),
             ),
           ),
           Expanded(
@@ -2650,8 +2670,8 @@ class NavBar extends StatelessWidget {
                     Semantics(
                       header: true,
                       child: Text(
-                        Look.whoop ? title.toUpperCase() : title,
-                        style: Look.whoop
+                        inheritedLook ? title.toUpperCase() : title,
+                        style: inheritedLook
                             ? F.label.copyWith(
                                 color: p.ink,
                                 letterSpacing: 2,
@@ -2678,7 +2698,7 @@ class NavBar extends StatelessWidget {
           ),
           SizedBox(
             width: trailingWidth,
-            child: Align(alignment: Alignment.centerRight, child: trailing),
+            child: Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
           ),
         ],
       ),

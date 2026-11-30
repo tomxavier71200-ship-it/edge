@@ -2,6 +2,19 @@
 
 Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Local iPhone interior redesign
+
+Koop's iPhone drill-downs share a safe-area frame, large scrolling titles,
+the Koop mark and a full-width date selector where needed. Profile, Settings,
+devices, device details, data, alarms, pairing, notifications and records use
+the new layout. More gives direct access to Profile, My devices, Settings,
+Personal records, Customize and Koop Cloud. The compact navigation also uses
+Koop's iPhone styling for workout, journal and Coach flows.
+
+Widget validation covers a 320-point viewport, enlarged text at 3.1×, route
+navigation and the band action. Final SideStore publication and verification
+on a physical iPhone are pending approval.
+
 ## iPhone build 91 and local follow-up
 
 SideStore build 0.10.91 (`e3f94d2e`) includes algorithm 131's sleep-onset

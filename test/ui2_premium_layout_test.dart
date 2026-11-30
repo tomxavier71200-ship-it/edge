@@ -11,8 +11,10 @@ import 'package:openstrap_edge/theme/theme_controller.dart';
 import 'package:openstrap_edge/ui2/grammar.dart';
 import 'package:openstrap_edge/ui2/profile/customize.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
+import 'package:openstrap_edge/ui2/profile/settings.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart';
 import 'package:openstrap_edge/ui2/screens/home_sections.dart';
+import 'package:openstrap_edge/ui2/screens/more_screen.dart';
 import 'package:openstrap_edge/ui2/theme.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,12 +182,12 @@ void main() {
         ],
       ),
     );
-    Future<void> capture(String name, Widget body) async {
+    Future<void> capture(String name, Widget body, {bool fullPage = false}) async {
       await t.pumpWidget(
         wrap(
           RepaintBoundary(
             key: boundary,
-            child: Scaffold(
+            child: fullPage ? body : Scaffold(
               body: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(S.x5),
@@ -209,6 +211,10 @@ void main() {
       });
     }
 
+    await capture('koop-settings-ios', const MoreSettingsView(whoopLook: true),
+        fullPage: true);
+    await capture('koop-more-ios', const Scaffold(body: MoreScreen()),
+        fullPage: true);
     await capture(
       'koop-font-choices',
       Column(

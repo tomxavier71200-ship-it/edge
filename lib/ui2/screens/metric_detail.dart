@@ -1914,6 +1914,13 @@ Widget detailScaffold(BuildContext c, String title, List<Widget> body,
   // WHOOP mode: WHOOP's Sleep screen floats its coach line across the foot
   // of the page; the others float the round coach disc.
   final line = showCoach && Look.whoop && coachBubble ? coachLine(c) : null;
+  final actions = info == null
+      ? trailing
+      : Row(mainAxisSize: MainAxisSize.min, children: [
+          ?trailing,
+          if (trailing != null) const SizedBox(width: S.x2),
+          InfoButton(title, info),
+        ]);
   return Scaffold(
     backgroundColor: p.bg,
     // WHOOP mode: WHOOP's coach disc floats in the corner of its screens.
@@ -1928,35 +1935,20 @@ Widget detailScaffold(BuildContext c, String title, List<Widget> body,
             onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(
                 builder: (_) => const CoachScreen())))
         : null,
-    // The WHOOP look carries WHOOP's page fade onto detail screens too, as
-    // its own detail screens have (the tabs already draw it — app_shell).
     body: DecoratedBox(
       decoration: BoxDecoration(
-        gradient: Look.whoop ? pageFade(p) : null,
+        gradient: Look.whoop && !KoopPageBody.usesLargeTitle(c)
+            ? pageFade(p)
+            : null,
       ),
-      child: SafeArea(
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: S.x4),
-          child: NavBar(title,
-              sub: sub,
-              center: center,
-              trailing: info == null
-                  ? trailing
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      ?trailing,
-                      if (trailing != null) const SizedBox(width: S.x2),
-                      InfoButton(title, info),
-                    ]),
-              onBack: () => Navigator.of(c).maybePop()),
-        ),
-        Expanded(
-          child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x12),
-              children: body),
-        ),
-      ]),
-    ),
+      child: KoopPageBody(
+        title: title,
+        subtitle: sub,
+        center: center,
+        trailing: actions,
+        padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x12),
+        children: body,
+      ),
     ),
   );
 }

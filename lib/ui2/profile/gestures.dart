@@ -80,67 +80,57 @@ class BandGesturesView extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.gesturesNavTitle ?? 'Double-tap'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                Section(
-                  l?.gesturesSectionTitle ?? 'Tap the band twice',
-                  Surface(
-                    child: Text(
-                      l?.gesturesSectionBody ??
-                          'Only while the app is connected and awake. A tap the '
-                              'band stored while your phone was away arrives later with '
-                              'an old timestamp, and is ignored rather than fired hours '
-                              'after you meant it.',
-                      style: F.body.copyWith(color: p.ink2, height: 1.4),
-                    ),
-                  ),
-                ),
-                settingsGroup(c, l?.gesturesItDoesTitle ?? 'It does', [
-                  for (final a in offered) ...[
-                    _ActionRow(
-                      action: a,
-                      selected: a == chosen,
-                      onTap: onPick == null ? null : () => onPick!(a),
-                    ),
-                    if (a == DeviceAction.logCigarette && a == chosen)
-                      SetRow.toggle(LucideIcons.shieldCheck, C.blue,
-                          'Confirm with another double-tap',
-                          value: confirmCigarette,
-                          sub: 'Two separate double-taps (four taps total). '
-                              'Pause briefly between them and complete both '
-                              'within 5 seconds. One double-tap will not log '
-                              'a cigarette when this is on.',
-                          onTap: onToggleConfirmation),
-                  ],
-                ]),
-                if (noPhoneActions) ...[
-                  const SizedBox(height: S.x5),
-                  Section(
-                    l?.gesturesNoPhoneActionsTitle ?? 'Nothing on the phone?',
-                    Surface(
-                      child: Text(
-                        l?.gesturesNoPhoneActionsBody ??
-                            'Ringing your phone and the flashlight are missing '
-                                'because the app could not reach the system to ask what '
-                                'this device allows. Reopen the app and come back; the '
-                                'in-app actions above work either way.',
-                        style: F.body.copyWith(color: p.ink2, height: 1.4),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+      body: KoopPageBody(
+        title: l?.gesturesNavTitle ?? 'Double-tap',
+        children: [
+          Section(
+            l?.gesturesSectionTitle ?? 'Tap the band twice',
+            Surface(
+              child: Text(
+                l?.gesturesSectionBody ??
+                    'Only while the app is connected and awake. A tap the '
+                        'band stored while your phone was away arrives later with '
+                        'an old timestamp, and is ignored rather than fired hours '
+                        'after you meant it.',
+                style: F.body.copyWith(color: p.ink2, height: 1.4),
+              ),
             ),
           ),
-        ]),
+          settingsGroup(c, l?.gesturesItDoesTitle ?? 'It does', [
+            for (final a in offered) ...[
+              _ActionRow(
+                action: a,
+                selected: a == chosen,
+                onTap: onPick == null ? null : () => onPick!(a),
+              ),
+              if (a == DeviceAction.logCigarette && a == chosen)
+                SetRow.toggle(LucideIcons.shieldCheck, C.blue,
+                    'Confirm with another double-tap',
+                    value: confirmCigarette,
+                    sub: 'Two separate double-taps (four taps total). '
+                        'Pause briefly between them and complete both '
+                        'within 5 seconds. One double-tap will not log '
+                        'a cigarette when this is on.',
+                    onTap: onToggleConfirmation),
+            ],
+          ]),
+          if (noPhoneActions) ...[
+            const SizedBox(height: S.x5),
+            Section(
+              l?.gesturesNoPhoneActionsTitle ?? 'Nothing on the phone?',
+              Surface(
+                child: Text(
+                  l?.gesturesNoPhoneActionsBody ??
+                      'Ringing your phone and the flashlight are missing '
+                          'because the app could not reach the system to ask what '
+                          'this device allows. Reopen the app and come back; the '
+                          'in-app actions above work either way.',
+                  style: F.body.copyWith(color: p.ink2, height: 1.4),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

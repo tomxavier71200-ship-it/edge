@@ -138,118 +138,108 @@ class AlarmScreenView extends StatelessWidget {
     final anyDayEnabled = schedule.any((d) => d.enabled);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(l?.alarmNavTitle ?? 'Alarm',
-                sub: l?.alarmNavSub ?? 'Wakes you on the band, not the phone'),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                if (at != null) ...[
-                  Surface(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(l?.alarmNextLabel ?? 'NEXT',
-                              style: F.over.copyWith(color: p.ink3)),
-                          const SizedBox(height: S.x1),
-                          Text(_dayAndTime(c, at),
-                              style: F.n48.copyWith(color: p.ink)),
-                          Text(_whichDay(c, at, now ?? DateTime.now()),
-                              style: F.cap.copyWith(color: p.ink2)),
-                          const SizedBox(height: S.x3),
-                          Pill(_localizedStateLabel(c, state), _stateColor(state),
-                              icon: _stateIcon(state)),
-                        ]),
-                  ),
-                  if (_stateDetail(c, state) case final detail?) ...[
+      body: KoopPageBody(
+        title: l?.alarmNavTitle ?? 'Alarm',
+        subtitle: l?.alarmNavSub ?? 'Wakes you on the band, not the phone',
+        children: [
+          if (at != null) ...[
+            Surface(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(l?.alarmNextLabel ?? 'NEXT',
+                        style: F.over.copyWith(color: p.ink3)),
+                    const SizedBox(height: S.x1),
+                    Text(_dayAndTime(c, at),
+                        style: F.n48.copyWith(color: p.ink)),
+                    Text(_whichDay(c, at, now ?? DateTime.now()),
+                        style: F.cap.copyWith(color: p.ink2)),
                     const SizedBox(height: S.x3),
-                    StatusCard(_stateHeadline(c, state), detail,
+                    Pill(_localizedStateLabel(c, state), _stateColor(state),
                         icon: _stateIcon(state)),
-                  ],
-                  const SizedBox(height: S.x4),
-                ],
-                if (!connected) ...[
-                  StatusCard(
-                    l?.alarmNotConnectedTitle ?? 'The band is not connected',
-                    'Schedule changes are saved and sent to the band the next '
-                        'time it connects. Testing and cancelling need it '
-                        'connected. An alarm that is already armed is '
-                        'unaffected — it lives on the band.',
-                    icon: LucideIcons.bluetoothOff,
-                  ),
-                  const SizedBox(height: S.x4),
-                ],
-                Section(
-                  'Schedules',
-                  Column(children: [
-                    for (final set in sets) ...[
-                      _SetCard(
-                        set: set,
-                        on: set.id == activeSetId,
-                        onToggle: () => _run(
-                            c,
-                            () => onActivate!(
-                                set.id == activeSetId ? null : set.id),
-                            set.id == activeSetId
-                                ? '${set.name} off'
-                                : '${set.name} on'),
-                        onTap: () => _edit(c, set),
-                      ),
-                      const SizedBox(height: S.x3),
-                    ],
-                    if (sets.isEmpty) ...[
-                      const StatusCard(
-                        'No alarms yet',
-                        'Make a schedule — for example "Work week" with 6:30 '
-                            'on Monday to Friday — and switch it on.',
-                        icon: LucideIcons.alarmClock,
-                      ),
-                      const SizedBox(height: S.x3),
-                    ],
-                    BigButton('New schedule',
-                        icon: LucideIcons.plus,
-                        color: C.blue,
-                        soft: true,
-                        onTap: newSetId == null
-                            ? null
-                            : () => _edit(
-                                c,
-                                AlarmSet(
-                                    id: newSetId!(),
-                                    name: sets.isEmpty
-                                        ? 'My alarms'
-                                        : 'Schedule ${sets.length + 1}'),
-                                isNew: true)),
                   ]),
-                ),
-                if (connected) ...[
-                  const SizedBox(height: S.x3),
-                  if (at != null) ...[
-                    BigButton(l?.alarmTestTheBuzz ?? 'Test the buzz',
-                        icon: LucideIcons.vibrate,
-                        color: C.blue,
-                        soft: true,
-                        onTap: () => _run(
-                            c, onTest, l?.alarmBuzzingTheBand ?? 'Buzzing the band')),
-                    const SizedBox(height: S.x3),
-                  ],
-                  if (at != null || anyDayEnabled)
-                    BigButton(l?.alarmCancelTheAlarm ?? 'Cancel the alarm',
-                        icon: LucideIcons.bellOff,
-                        color: C.red,
-                        soft: true,
-                        onTap: () => _run(
-                            c, onCancel, l?.alarmCancelled ?? 'Alarm cancelled')),
-                ],
-              ],
             ),
+            if (_stateDetail(c, state) case final detail?) ...[
+              const SizedBox(height: S.x3),
+              StatusCard(_stateHeadline(c, state), detail,
+                  icon: _stateIcon(state)),
+            ],
+            const SizedBox(height: S.x4),
+          ],
+          if (!connected) ...[
+            StatusCard(
+              l?.alarmNotConnectedTitle ?? 'The band is not connected',
+              'Schedule changes are saved and sent to the band the next '
+                  'time it connects. Testing and cancelling need it '
+                  'connected. An alarm that is already armed is '
+                  'unaffected — it lives on the band.',
+              icon: LucideIcons.bluetoothOff,
+            ),
+            const SizedBox(height: S.x4),
+          ],
+          Section(
+            'Schedules',
+            Column(children: [
+              for (final set in sets) ...[
+                _SetCard(
+                  set: set,
+                  on: set.id == activeSetId,
+                  onToggle: () => _run(
+                      c,
+                      () => onActivate!(
+                          set.id == activeSetId ? null : set.id),
+                      set.id == activeSetId
+                          ? '${set.name} off'
+                          : '${set.name} on'),
+                  onTap: () => _edit(c, set),
+                ),
+                const SizedBox(height: S.x3),
+              ],
+              if (sets.isEmpty) ...[
+                const StatusCard(
+                  'No alarms yet',
+                  'Make a schedule — for example "Work week" with 6:30 '
+                      'on Monday to Friday — and switch it on.',
+                  icon: LucideIcons.alarmClock,
+                ),
+                const SizedBox(height: S.x3),
+              ],
+              BigButton('New schedule',
+                  icon: LucideIcons.plus,
+                  color: C.blue,
+                  soft: true,
+                  onTap: newSetId == null
+                      ? null
+                      : () => _edit(
+                          c,
+                          AlarmSet(
+                              id: newSetId!(),
+                              name: sets.isEmpty
+                                  ? 'My alarms'
+                                  : 'Schedule ${sets.length + 1}'),
+                          isNew: true)),
+            ]),
           ),
-        ]),
+          if (connected) ...[
+            const SizedBox(height: S.x3),
+            if (at != null) ...[
+              BigButton(l?.alarmTestTheBuzz ?? 'Test the buzz',
+                  icon: LucideIcons.vibrate,
+                  color: C.blue,
+                  soft: true,
+                  onTap: () => _run(
+                      c, onTest, l?.alarmBuzzingTheBand ?? 'Buzzing the band')),
+              const SizedBox(height: S.x3),
+            ],
+            if (at != null || anyDayEnabled)
+              BigButton(l?.alarmCancelTheAlarm ?? 'Cancel the alarm',
+                  icon: LucideIcons.bellOff,
+                  color: C.red,
+                  soft: true,
+                  onTap: () => _run(
+                      c, onCancel, l?.alarmCancelled ?? 'Alarm cancelled')),
+          ],
+        ],
       ),
     );
   }
@@ -608,73 +598,63 @@ class _AlarmSetEditorState extends State<AlarmSetEditor> {
     final p = P.of(c);
     return Scaffold(
       backgroundColor: p.bg,
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: S.x4),
-            child: NavBar(widget.isNew ? 'New schedule' : 'Edit schedule',
-                sub: widget.on ? 'ON — THE BAND USES THIS ONE' : ''),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
-              children: [
-                Surface(
-                  child: TextField(
-                    controller: _name,
-                    style: F.head.copyWith(color: p.ink),
-                    decoration: InputDecoration(
-                        labelText: 'NAME',
-                        labelStyle: F.over.copyWith(color: p.ink3),
-                        border: InputBorder.none),
-                  ),
-                ),
-                const SizedBox(height: S.x4),
-                for (var i = 0; i < _d.alarms.length; i++) ...[
-                  _alarm(p, i),
-                  const SizedBox(height: S.x3),
-                ],
-                BigButton('Add an alarm',
-                    icon: LucideIcons.plus,
-                    color: C.blue,
-                    soft: true,
-                    onTap: () => setState(() => _d = _d.copyWith(alarms: [
-                          ..._d.alarms,
-                          // The days no alarm has yet.
-                          AlarmGroup(
-                              days: {
-                                for (var w = 0; w < 7; w++)
-                                  if (!_d.alarms.any((a) => a.days.contains(w)))
-                                    w,
-                              },
-                              hour: defaultAlarmHour,
-                              minute: defaultAlarmMinute),
-                        ]))),
-                const SizedBox(height: S.x3),
-                const StatusCard(
-                  'One alarm per day',
-                  'The band holds one alarm for each morning, so picking a day '
-                      'on one alarm takes it off the others.',
-                  icon: LucideIcons.info,
-                ),
-                const SizedBox(height: S.x4),
-                BigButton(_saving ? 'Saving…' : 'Save',
-                    icon: LucideIcons.check, onTap: _saving ? null : _save),
-                if (widget.onDelete != null) ...[
-                  const SizedBox(height: S.x3),
-                  BigButton('Delete schedule',
-                      icon: LucideIcons.trash2,
-                      color: C.red,
-                      soft: true, onTap: () async {
-                    final nav = Navigator.of(c);
-                    await widget.onDelete!();
-                    nav.pop();
-                  }),
-                ],
-              ],
+      body: KoopPageBody(
+        title: widget.isNew ? 'New schedule' : 'Edit schedule',
+        subtitle: widget.on ? 'ON — THE BAND USES THIS ONE' : '',
+        children: [
+          Surface(
+            child: TextField(
+              controller: _name,
+              style: F.head.copyWith(color: p.ink),
+              decoration: InputDecoration(
+                  labelText: 'NAME',
+                  labelStyle: F.over.copyWith(color: p.ink3),
+                  border: InputBorder.none),
             ),
           ),
-        ]),
+          const SizedBox(height: S.x4),
+          for (var i = 0; i < _d.alarms.length; i++) ...[
+            _alarm(p, i),
+            const SizedBox(height: S.x3),
+          ],
+          BigButton('Add an alarm',
+              icon: LucideIcons.plus,
+              color: C.blue,
+              soft: true,
+              onTap: () => setState(() => _d = _d.copyWith(alarms: [
+                    ..._d.alarms,
+                    // The days no alarm has yet.
+                    AlarmGroup(
+                        days: {
+                          for (var w = 0; w < 7; w++)
+                            if (!_d.alarms.any((a) => a.days.contains(w)))
+                              w,
+                        },
+                        hour: defaultAlarmHour,
+                        minute: defaultAlarmMinute),
+                  ]))),
+          const SizedBox(height: S.x3),
+          const StatusCard(
+            'One alarm per day',
+            'The band holds one alarm for each morning, so picking a day '
+                'on one alarm takes it off the others.',
+            icon: LucideIcons.info,
+          ),
+          const SizedBox(height: S.x4),
+          BigButton(_saving ? 'Saving…' : 'Save',
+              icon: LucideIcons.check, onTap: _saving ? null : _save),
+          if (widget.onDelete != null) ...[
+            const SizedBox(height: S.x3),
+            BigButton('Delete schedule',
+                icon: LucideIcons.trash2,
+                color: C.red,
+                soft: true, onTap: () async {
+              final nav = Navigator.of(c);
+              await widget.onDelete!();
+              nav.pop();
+            }),
+          ],
+        ],
       ),
     );
   }
