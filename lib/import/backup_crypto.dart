@@ -29,31 +29,17 @@
 // NOT Argon2id: a pure-Dart Argon2id is slow enough on a phone that it gets
 // tuned down until it is worth less than the PBKDF2 it replaced.
 //
-// STREAMING, deliberately. A VACUUM'd export of a real database runs to
-// hundreds of megabytes; reading one into a list to encrypt it is an
-// out-of-memory crash on the device where it matters most.
-//
-// MEASURED THROUGHPUT — read this before wiring a caller. Pure-Dart AES-GCM
-// runs at about **1.5 MB/s**: a real 133 MB gen4 export took 88 s to encrypt
-// and 81 s to decrypt on a desktop, and a phone is slower. Byte-exact both
-// ways, so this is a cost, not a defect — but it is a cost with consequences:
-//   * A deliberate, user-initiated backup with a progress indicator is fine.
-//   * AUTO-BACKUP MUST NOT DEFAULT TO ENCRYPTED. A silent scheduled job that
-//     pins a core for ten minutes on a 600 MB database is a battery bug, and
-//     the restore path has to have run green against a file written by a
-//     PREVIOUS app version before any default changes.
-//
-// ponytail: pure-Dart AES-GCM at ~1.5 MB/s; the upgrade path is a
-// platform-backed AEAD (`cryptography_flutter` delegates to CommonCrypto /
-// javax.crypto and is ~50x faster), at the cost of a platform channel that
-// cannot be round-tripped in a headless test. Take it only if the measured
-// wait is what people actually complain about.
+// Small files use a faster AES-GCM backend with bounded input and output
+// buffers. Large exports stream through the original backend. Both write
+// and read the same authenticated format, including from background isolates.
 
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' as cr;
+import 'package:cryptography/dart.dart' show DartAesGcm;
 import 'package:pointycastle/export.dart';
 
 /// File magic. Four bytes so a corrupted or mis-picked file fails on the first
@@ -80,6 +66,12 @@ const int kDefaultIterations = 210000;
 /// Chunk size for the streaming passes. Big enough that the per-call overhead
 /// disappears, small enough that peak residency is bounded on a phone.
 const int _chunkBytes = 1 << 20; // 1 MiB
+
+// Bounds one-shot buffers to about 96 MiB total per operation and covers
+// typical compressed Cloud checkpoints. Large local exports still stream.
+const int _bufferedPayloadLimit = 48 << 20;
+
+final _bufferedGcm = DartAesGcm(secretKeyLength: kKeyBytes);
 
 /// A backup file that cannot be read: wrong magic, unknown version, truncated,
 /// wrong passphrase, or tampered-with contents. Deliberately ONE type with a
@@ -111,8 +103,7 @@ class BackupHeader {
   final Uint8List nonce;
 
   /// magic(4) version(1) kdf(1) iterations(4, big-endian) salt(16) nonce(12).
-  static const int byteLength =
-      4 + 1 + 1 + 4 + kSaltBytes + kNonceBytes;
+  static const int byteLength = 4 + 1 + 1 + 4 + kSaltBytes + kNonceBytes;
 
   Uint8List toBytes() {
     final out = Uint8List(byteLength);
@@ -195,12 +186,11 @@ GCMBlockCipher _gcm({
   required Uint8List key,
   required Uint8List nonce,
   required Uint8List aad,
-}) =>
-    GCMBlockCipher(AESEngine())
-      ..init(
-        forEncryption,
-        AEADParameters(KeyParameter(key), kTagBytes * 8, nonce, aad),
-      );
+}) => GCMBlockCipher(AESEngine())
+  ..init(
+    forEncryption,
+    AEADParameters(KeyParameter(key), kTagBytes * 8, nonce, aad),
+  );
 
 /// Encrypt [src] to [dest]. [dest] is overwritten.
 ///
@@ -224,7 +214,39 @@ Future<void> encryptBackupFile(
     nonce: randomBytes(kNonceBytes, rng: rng),
   );
   final headerBytes = header.toBytes();
+  final srcLength = await src.length();
   final key = deriveKey(passphrase, header.salt, iterations);
+  if (srcLength <= _bufferedPayloadLimit) {
+    final input = await src.open();
+    final Uint8List plain;
+    try {
+      plain = await _readExact(input, srcLength);
+    } finally {
+      await input.close();
+    }
+    final secret = cr.SecretKeyData(key, overwriteWhenDestroyed: true);
+    final cr.SecretBox box;
+    try {
+      box = _bufferedGcm.encryptSync(
+        plain,
+        secretKeyData: secret,
+        nonce: header.nonce,
+        aad: headerBytes,
+      );
+    } finally {
+      secret.destroy();
+    }
+    final out = dest.openWrite();
+    try {
+      out.add(headerBytes);
+      out.add(box.cipherText);
+      out.add(box.mac.bytes);
+      await out.flush();
+    } finally {
+      await out.close();
+    }
+    return;
+  }
   final cipher = _gcm(
     forEncryption: true,
     key: key,
@@ -252,14 +274,55 @@ Future<void> encryptBackupFile(
 /// authentication must never be left behind looking like a restore candidate.
 Future<void> decryptBackupFile(File src, File dest, String passphrase) async {
   final raf = await src.open();
-  Uint8List headerBytes;
+  final Uint8List headerBytes;
+  final BackupHeader header;
+  final Uint8List? smallBody;
   try {
     headerBytes = await raf.read(BackupHeader.byteLength);
+    header = BackupHeader.parse(headerBytes);
+    final bodyLength = await raf.length() - BackupHeader.byteLength;
+    if (bodyLength < kTagBytes) {
+      throw const BackupFormatException('encrypted backup is truncated');
+    }
+    smallBody = bodyLength - kTagBytes <= _bufferedPayloadLimit
+        ? await _readExact(raf, bodyLength)
+        : null;
   } finally {
     await raf.close();
   }
-  final header = BackupHeader.parse(headerBytes);
   final key = deriveKey(passphrase, header.salt, header.iterations);
+  if (smallBody != null) {
+    final tagAt = smallBody.length - kTagBytes;
+    final box = cr.SecretBox(
+      Uint8List.sublistView(smallBody, 0, tagAt),
+      nonce: header.nonce,
+      mac: cr.Mac(Uint8List.sublistView(smallBody, tagAt)),
+    );
+    final secret = cr.SecretKeyData(key, overwriteWhenDestroyed: true);
+    final List<int> plain;
+    try {
+      plain = _bufferedGcm.decryptSync(
+        box,
+        secretKeyData: secret,
+        aad: headerBytes,
+      );
+    } on cr.SecretBoxAuthenticationError {
+      throw const BackupFormatException(
+        'wrong passphrase, or this backup has been modified',
+      );
+    } finally {
+      secret.destroy();
+    }
+    // Nothing goes to disk until the entire backup has been authenticated.
+    var ok = false;
+    try {
+      await dest.writeAsBytes(plain, flush: true);
+      ok = true;
+    } finally {
+      if (!ok && await dest.exists()) await dest.delete();
+    }
+    return;
+  }
   final cipher = _gcm(
     forEncryption: false,
     key: key,
@@ -286,6 +349,22 @@ Future<void> decryptBackupFile(File src, File dest, String passphrase) async {
       await dest.delete();
     }
   }
+}
+
+Future<Uint8List> _readExact(RandomAccessFile file, int length) async {
+  final bytes = Uint8List(length);
+  var read = 0;
+  while (read < length) {
+    final count = await file.readInto(bytes, read);
+    if (count == 0) {
+      throw const BackupFormatException('backup file changed while reading');
+    }
+    read += count;
+  }
+  if (await file.readByte() != -1) {
+    throw const BackupFormatException('backup file changed while reading');
+  }
+  return bytes;
 }
 
 /// Stream [src] through [cipher] into [out], dropping the first [skip] bytes.

@@ -532,6 +532,7 @@ dependencies:
   # so the round trip is testable headless. `crypto` (already transitive) has
   # HMAC but no AEAD, which is the one primitive that must not be improvised.
   pointycastle: ^3.9.1
+  cryptography: 2.9.0
 
   # The Withings Steel HR / Activité challenge proof is a plain SHA1, not a
   # cipher — declared directly now that `lib/ble/adapters/withings_steel_hr.dart`

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/import/backup_crypto.dart';
+import 'package:pointycastle/export.dart';
 
 // THE ROUND TRIP COMES FIRST — before the share sheet, before a settings
 // toggle, before auto-backup is allowed anywhere near this. A backup format
@@ -42,7 +43,12 @@ void main() {
     final enc = at('in.osbk');
     final out = at('out.db');
 
-    await encryptBackupFile(src, enc, 'correct horse battery', iterations: _fastIters);
+    await encryptBackupFile(
+      src,
+      enc,
+      'correct horse battery',
+      iterations: _fastIters,
+    );
     await decryptBackupFile(enc, out, 'correct horse battery');
 
     expect(await out.readAsBytes(), equals(data));
@@ -56,6 +62,56 @@ void main() {
     await decryptBackupFile(enc, out, 'pw');
     expect(await out.length(), 0);
   });
+
+  test('buffered backups interoperate with the original v1 cipher', () async {
+    final payload = Uint8List.fromList(List.generate(8195, (i) => i & 0xff));
+    const passphrase = 'clé 🌙';
+    final source = await plain('interop.db', payload);
+    final encrypted = at('interop.osbk');
+    await encryptBackupFile(
+      source,
+      encrypted,
+      passphrase,
+      iterations: _fastIters,
+    );
+
+    final file = await encrypted.readAsBytes();
+    final header = BackupHeader.parse(file);
+    final aad = Uint8List.sublistView(file, 0, BackupHeader.byteLength);
+    final body = Uint8List.sublistView(file, BackupHeader.byteLength);
+    final key = deriveKey(passphrase, header.salt, header.iterations);
+    GCMBlockCipher original(bool encrypt) => GCMBlockCipher(
+      AESEngine(),
+    )..init(encrypt, AEADParameters(KeyParameter(key), 128, header.nonce, aad));
+
+    expect(original(false).process(body), payload);
+    final oldFile = await plain('older.osbk', [
+      ...aad,
+      ...original(true).process(payload),
+    ]);
+    final restored = at('restored.db');
+    await decryptBackupFile(oldFile, restored, passphrase);
+    expect(await restored.readAsBytes(), payload);
+  });
+
+  test(
+    'a valid header with an incomplete tag leaves no restore file',
+    () async {
+      final input = await plain('tiny.db', const [1, 2, 3]);
+      final encrypted = at('tiny.osbk');
+      await encryptBackupFile(input, encrypted, 'pw', iterations: _fastIters);
+      final bytes = await encrypted.readAsBytes();
+      await encrypted.writeAsBytes(
+        bytes.take(BackupHeader.byteLength + 5).toList(),
+      );
+      final out = at('tiny.out');
+      await expectLater(
+        decryptBackupFile(encrypted, out, 'pw'),
+        throwsA(isA<BackupFormatException>()),
+      );
+      expect(await out.exists(), isFalse);
+    },
+  );
 
   test('the ciphertext is not the plaintext', () async {
     final data = Uint8List.fromList(List<int>.filled(4096, 0x41));
@@ -111,18 +167,21 @@ void main() {
     );
   });
 
-  test('the header is authenticated: editing the salt breaks the tag', () async {
-    final src = await plain('e.db', List<int>.generate(64, (i) => i));
-    final enc = at('e.osbk');
-    await encryptBackupFile(src, enc, 'pw', iterations: _fastIters);
-    final bytes = await enc.readAsBytes();
-    bytes[12] ^= 0xff; // inside the salt
-    await enc.writeAsBytes(bytes);
-    await expectLater(
-      decryptBackupFile(enc, at('e.out'), 'pw'),
-      throwsA(isA<BackupFormatException>()),
-    );
-  });
+  test(
+    'the header is authenticated: editing the salt breaks the tag',
+    () async {
+      final src = await plain('e.db', List<int>.generate(64, (i) => i));
+      final enc = at('e.osbk');
+      await encryptBackupFile(src, enc, 'pw', iterations: _fastIters);
+      final bytes = await enc.readAsBytes();
+      bytes[12] ^= 0xff; // inside the salt
+      await enc.writeAsBytes(bytes);
+      await expectLater(
+        decryptBackupFile(enc, at('e.out'), 'pw'),
+        throwsA(isA<BackupFormatException>()),
+      );
+    },
+  );
 
   test('a plaintext .db is rejected up front, not after a slow KDF', () async {
     final notABackup = await plain('f.db', List<int>.filled(200, 0x00));
@@ -170,7 +229,10 @@ void main() {
         nonce: Uint8List(kNonceBytes),
       ).toBytes();
       bytes[4] = 99;
-      expect(() => BackupHeader.parse(bytes), throwsA(isA<BackupFormatException>()));
+      expect(
+        () => BackupHeader.parse(bytes),
+        throwsA(isA<BackupFormatException>()),
+      );
     });
 
     test('refuses an absurd iteration count', () {
@@ -182,7 +244,10 @@ void main() {
         nonce: Uint8List(kNonceBytes),
       ).toBytes();
       ByteData.view(bytes.buffer).setUint32(6, 0, Endian.big);
-      expect(() => BackupHeader.parse(bytes), throwsA(isA<BackupFormatException>()));
+      expect(
+        () => BackupHeader.parse(bytes),
+        throwsA(isA<BackupFormatException>()),
+      );
     });
   });
 }

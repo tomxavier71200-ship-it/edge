@@ -2,18 +2,25 @@
 
 Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
 
-## iPhone build 90 and local follow-up
+## iPhone build 91 and local follow-up
 
-SideStore build 0.10.90 (`2e349449`) includes algorithm 131's sleep-onset
-correction. The iPhone build, GitHub tests, published IPA and SideStore source
-were verified. The retained-input replay checked normal sync, recalculation
-of an earlier result and preservation of a manual edit.
+SideStore build 0.10.91 (`e3f94d2e`) includes algorithm 131's sleep-onset
+correction and keeps Home workout review on the selected day. The iPhone
+build, GitHub tests, published IPA and SideStore source were verified. The
+retained-input replay checked normal sync, recalculation of an earlier result
+and preservation of a manual edit.
 
-The next iPhone build keeps Home's detected workout review on the selected day
-through a log, edit or dismissal. The Home card and the review read the same
-local-calendar bounds. A widget regression checks that dismissing the last
-suggestion for one date returns to Home and leaves another date available.
-The open Sleep Detail refresh remains a separate follow-up.
+The open Sleep Detail refresh is local. Local backup processing also uses a
+faster AES-GCM backend for payloads up to 48 MiB. Larger exports keep the
+streaming path. The file format, KDF, salt, nonce and header authentication
+are compatible with previous backups and dashboard readers. The iPhone build
+90 report attributed about 42 minutes of elapsed time to Cloud preparation,
+including about 32 minutes to checkpoint decoding. With a 44 MiB synthetic
+payload on Windows, the AOT encrypt/decrypt round trip fell from about 96
+seconds to 11–15 seconds. The output matched byte for byte, and a 48 MiB-plus
+fixture verified the streaming fallback. 182 focused Flutter tests (including
+a retained sleep recording), 22 dashboard tests and the Android release build
+passed. iPhone timing, memory and restore checks are pending the next release.
 
 ## Sleep-only continuation correction — algorithm 127
 
