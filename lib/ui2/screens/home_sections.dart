@@ -1108,15 +1108,9 @@ class _DetectedWorkoutCardState extends State<DetectedWorkoutCard>
 
   Future<void> _load() async {
     final token = beginRead(#suggestions);
-    final day = widget.dayId;
-    final s = await activeSuggestions();
+    final suggestions = await activeSuggestions(dayId: widget.dayId);
     if (stillNewest(#suggestions, token)) {
-      setState(() => _all = [
-        for (final suggestion in s)
-          if (day == null || dayLabelOf(DateTime.fromMillisecondsSinceEpoch(
-              suggestion.startTs * 1000)) == day)
-            suggestion,
-      ]);
+      setState(() => _all = suggestions);
     }
   }
 
@@ -1146,8 +1140,9 @@ class _DetectedWorkoutCardState extends State<DetectedWorkoutCard>
         onTap: () async {
           // Through themedRoute like every other Home drill-down (see `go`),
           // awaited so the card re-reads what the review screen changed.
+          final day = widget.dayId;
           await Navigator.of(c).push(themedRoute<void>(
-              (_) => WorkoutSuggestionScreen(preloaded: _all),
+              (_) => WorkoutSuggestionScreen(dayId: day),
               name: 'WorkoutSuggestionScreen'));
           if (mounted) _load();
         },

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/theme/theme_controller.dart';
 import 'package:openstrap_edge/ui2/screens/home_sections.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show clock;
+import 'package:openstrap_edge/ui2/screens/log_workout.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,8 +43,13 @@ void main() {
       (tester) async {
     final app = AppState.forTesting();
     addTearDown(app.dispose);
-    Widget frame(String day) => ChangeNotifierProvider<AppState>.value(
-      value: app,
+    Widget frame(String day) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider(
+          create: (_) => ThemeController.seed(AppThemeChoice.light, Brightness.light),
+        ),
+      ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
         home: Scaffold(body: DetectedWorkoutCard(dayId: day)),
@@ -58,9 +65,17 @@ void main() {
     expect(find.textContaining(clock(14 * 60)), findsOneWidget);
     expect(find.textContaining(clock(5 * 60)), findsNothing);
 
-    await LocalDb.dismissWorkoutSuggestion('ride-4');
-    app.bumpInsights();
+    await tester.tap(find.textContaining(clock(14 * 60)));
     await tester.pumpAndSettle();
+    expect(find.byType(WorkoutSuggestionScreen), findsOneWidget);
+    await tester.tap(find.text('Not a workout'));
+    await tester.pumpAndSettle();
+
+    // Finishing this day's review returns to Home even if another day is pending.
+    expect(find.byType(WorkoutSuggestionScreen), findsNothing);
     expect(find.textContaining(clock(14 * 60)), findsNothing);
+    await tester.pumpWidget(frame('2026-11-03'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(clock(5 * 60)), findsOneWidget);
   });
 }

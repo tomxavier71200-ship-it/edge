@@ -101,10 +101,18 @@ List<Suggestion> focusSuggestions(List<Suggestion> all, String? focusId) {
 /// answers that are honest — it happened, or it didn't — and the third that
 /// matters more than either: the window is wrong.
 class WorkoutSuggestionScreen extends StatefulWidget {
-  const WorkoutSuggestionScreen({super.key, this.preloaded, this.focusId});
+  const WorkoutSuggestionScreen({
+    super.key,
+    this.preloaded,
+    this.focusId,
+    this.dayId,
+  });
 
   /// Injected in tests and goldens. Null means read the table.
   final List<Suggestion>? preloaded;
+
+  /// Home reviews suggestions for the selected local calendar day.
+  final String? dayId;
 
   /// The one bout the notification was about (`workout_suggestions.id`), from
   /// the deep link's `?id=`. Null when the screen is opened from the Workouts
@@ -153,7 +161,7 @@ class _WorkoutSuggestionScreenState extends State<WorkoutSuggestionScreen> {
       return;
     }
     try {
-      final rows = await LocalDb.activeWorkoutSuggestions();
+      final rows = await LocalDb.activeWorkoutSuggestions(dayId: widget.dayId);
       if (!mounted) return;
       final all = [for (final r in rows) ?Suggestion.from(r)];
       setState(() => _items = focusSuggestions(all, widget.focusId));
@@ -840,11 +848,11 @@ Future<bool> autoDetectOn() async {
 
 /// Active suggestions for the History tab, or empty when the user has switched
 /// auto-detection off.
-Future<List<Suggestion>> activeSuggestions() async {
+Future<List<Suggestion>> activeSuggestions({String? dayId}) async {
   if (!await autoDetectOn()) return const [];
   try {
     return [
-      for (final r in await LocalDb.activeWorkoutSuggestions())
+      for (final r in await LocalDb.activeWorkoutSuggestions(dayId: dayId))
         ?Suggestion.from(r),
     ];
   } catch (_) {

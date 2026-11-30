@@ -1,6 +1,19 @@
 # Koop development status
 
-Updated 2026-11-08. Read this with `AGENTS.md`, then only the files relevant to the task.
+Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
+
+## iPhone build 90 and local follow-up
+
+SideStore build 0.10.90 (`2e349449`) includes algorithm 131's sleep-onset
+correction. The iPhone build, GitHub tests, published IPA and SideStore source
+were verified. The retained-input replay checked normal sync, recalculation
+of an earlier result and preservation of a manual edit.
+
+The next iPhone build keeps Home's detected workout review on the selected day
+through a log, edit or dismissal. The Home card and the review read the same
+local-calendar bounds. A widget regression checks that dismissing the last
+suggestion for one date returns to Home and leaves another date available.
+The open Sleep Detail refresh remains a separate follow-up.
 
 ## Sleep-only continuation correction — algorithm 127
 

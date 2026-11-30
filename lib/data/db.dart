@@ -4521,11 +4521,20 @@ class LocalDb {
   }
 
   /// Active (not-yet-dismissed, not-yet-confirmed) suggestions, newest first.
-  static Future<List<Map<String, dynamic>>> activeWorkoutSuggestions() async {
+  /// A selected day owns workouts that started within its local-day bounds.
+  static Future<List<Map<String, dynamic>>> activeWorkoutSuggestions({
+    String? dayId,
+  }) async {
+    final start = dayId == null ? null : localDayStartSec(dayId);
+    final end = dayId == null ? null : localDayEndSec(dayId);
+    if (dayId != null && (start == null || end == null)) return const [];
     final db = await instance;
     return db.query(
       'workout_suggestions',
-      where: 'dismissed = 0',
+      where: start == null
+          ? 'dismissed = 0'
+          : 'dismissed = 0 AND start_ts >= ? AND start_ts < ?',
+      whereArgs: start == null ? null : [start, end],
       orderBy: 'start_ts DESC',
     );
   }
