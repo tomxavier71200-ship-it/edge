@@ -22,20 +22,20 @@ import 'package:provider/provider.dart';
 import '../../state/app_state.dart';
 import '../ui2.dart';
 import 'detail_trends.dart' show hmOfMin;
+import 'home_screen.dart' show prettyDay;
 import 'metric_detail.dart' show detailScaffold;
 import 'stress_detail.dart' show StressReading, stressShade;
 
-/// A vital's verdict against the person's own usual range. [unavailable] is
-/// a vital this band's data cannot give at all (blood oxygen) — a dash that,
-/// unlike [building], never turns into a range.
+/// A vital's comparison with personal history, or its availability.
 enum VitalStatus { inside, outside, building, unavailable }
 
 class HealthMonitorCard extends StatelessWidget {
   /// (icon, short name, status), in display order.
   final List<(IconData, String, VitalStatus)> items;
   final VoidCallback? onTap;
+  final String? night;
 
-  const HealthMonitorCard({super.key, required this.items, this.onTap});
+  const HealthMonitorCard({super.key, required this.items, this.night, this.onTap});
 
   @override
   Widget build(BuildContext c) {
@@ -46,6 +46,14 @@ class HealthMonitorCard extends StatelessWidget {
         .length;
     final inside = items.where((i) => i.$3 == VitalStatus.inside).length;
     final all = ranged > 0 && inside == ranged;
+    final anyReading = items.any((i) => i.$3 != VitalStatus.unavailable);
+    final summary = !anyReading
+        ? 'No overnight readings available'
+        : ranged == 0
+            ? 'Personal ranges are still building'
+            : '$inside/$ranged metrics within or near your usual range';
+    final date = night == null ? null : prettyDay(night);
+    final ios = KoopPageBody.usesLargeTitle(c);
     Widget box(VitalStatus s) {
       final col = switch (s) {
         VitalStatus.inside => C.green,
@@ -72,19 +80,22 @@ class HealthMonitorCard extends StatelessWidget {
 
     return Surface(
       onTap: onTap,
-      semanticLabel: ranged == 0
-          ? 'Health monitor, ranges still building'
-          : 'Health monitor, $inside of $ranged metrics within range',
+      color: ios ? p.card : null,
+      semanticLabel: ['Health monitor', ?date, summary].join(', '),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
-            child: Text('HEALTH MONITOR',
-                style: F.over.copyWith(
+            child: Text(ios ? 'Health monitor' : 'HEALTH MONITOR',
+                style: (ios ? F.t2 : F.over).copyWith(
                     color: p.ink, letterSpacing: 1.6, fontWeight: FontWeight.w700)),
           ),
           if (onTap != null)
             Icon(LucideIcons.chevronRight, size: 18, color: p.ink3),
         ]),
+        if (date != null) ...[
+          const SizedBox(height: S.x1),
+          Text('Overnight readings · $date', style: F.cap.copyWith(color: p.ink2)),
+        ],
         const SizedBox(height: S.x4),
         IntrinsicHeight(
           child: Row(children: [
@@ -120,11 +131,7 @@ class HealthMonitorCard extends StatelessWidget {
                 : (all ? VitalStatus.inside : VitalStatus.outside)),
             const SizedBox(width: S.x3),
             Expanded(
-              child: Text(
-                  ranged == 0
-                      ? 'Your usual ranges are still building'
-                      : '$inside/$ranged metrics within range',
-                  style: F.body.copyWith(color: p.ink)),
+              child: Text(summary, style: F.body.copyWith(color: p.ink)),
             ),
           ]),
         ),
@@ -139,8 +146,10 @@ class HealthMonitorCard extends StatelessWidget {
 /// and, under them, why any vital is missing.
 class HealthMonitorScreen extends StatefulWidget {
   final List<Widget> tiles, gaps;
+  final String? night, unavailable;
   const HealthMonitorScreen(
-      {super.key, required this.tiles, this.gaps = const []});
+      {super.key, required this.tiles, this.gaps = const [], this.night,
+       this.unavailable});
 
   @override
   State<HealthMonitorScreen> createState() => _HealthMonitorScreenState();
@@ -172,6 +181,7 @@ class _HealthMonitorScreenState extends State<HealthMonitorScreen> {
     final connected =
         _owner != null && c.select<AppState, bool>((a) => a.isConnected);
     final t = widget.tiles;
+    final fullWidth = bigText(c) || MediaQuery.sizeOf(c).width < 370;
     return detailScaffold(c, 'Health monitor', [
       const SizedBox(height: S.x2),
       Container(
@@ -185,7 +195,7 @@ class _HealthMonitorScreenState extends State<HealthMonitorScreen> {
           Icon(LucideIcons.watch, size: 22, color: p.ink2),
           const SizedBox(width: S.x3),
           Expanded(
-            child: Text(connected ? 'CONNECTED' : 'NOT CONNECTED',
+            child: Text(connected ? 'Band connected' : 'Band disconnected',
                 style: F.over.copyWith(
                     color: p.ink, letterSpacing: 1.6, fontWeight: FontWeight.w700)),
           ),
@@ -198,12 +208,18 @@ class _HealthMonitorScreenState extends State<HealthMonitorScreen> {
         const LiveHrPanel(),
       ],
       const SizedBox(height: S.x4),
+      Semantics(header: true, child: Text('Overnight vitals',
+          style: F.t2.copyWith(color: p.ink))),
+      if (widget.night case final night?)
+        Text(prettyDay(night), style: F.cap.copyWith(color: p.ink2)),
+      const SizedBox(height: S.x3),
       if (t.isEmpty && widget.gaps.isEmpty)
         const StatusCard('No overnight vitals yet',
             'They are read from your sleep; wear the band overnight and sync.',
             icon: LucideIcons.moon),
-      // Two tiles to a row, WHOOP's grid.
-      for (var i = 0; i < t.length; i += 2) ...[
+      if (fullWidth)
+        for (final tile in t) ...[tile, const SizedBox(height: S.x3)]
+      else for (var i = 0; i < t.length; i += 2) ...[
         IntrinsicHeight(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(child: t[i]),
@@ -214,7 +230,9 @@ class _HealthMonitorScreenState extends State<HealthMonitorScreen> {
         const SizedBox(height: S.x3),
       ],
       for (final g in widget.gaps) ...[g, const SizedBox(height: S.x3)],
-    ]);
+      if (widget.unavailable case final note?)
+        Text(note, style: F.cap.copyWith(color: p.ink2)),
+    ], showCoach: false);
   }
 }
 

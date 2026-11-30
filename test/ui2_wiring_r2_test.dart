@@ -313,6 +313,17 @@ void main() {
           }));
       expect(find.text('vs your 1-day average'), findsOneWidget);
     });
+
+    testWidgets('a stored sleep trend does not compare an old night to today’s need', (t) async {
+      await pump(t, HealthData(
+        charts: {'sleep': [(t: _noon(7), v: 400.0), (t: _noon(6), v: 420.0)]},
+        need: const Metric(value: 462, unit: 'min', confidence: .7,
+            tier: MetricTier.estimate),
+      ));
+      expect(find.text('20m'), findsOneWidget);
+      expect(find.textContaining('as of'), findsOneWidget);
+      expect(find.textContaining('vs your 7h 42m need'), findsNothing);
+    });
   });
 
   // ── an older night is not today's number ──

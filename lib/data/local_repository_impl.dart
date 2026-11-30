@@ -822,6 +822,13 @@ class LocalRepositoryImpl extends LocalRepository {
   // ── day drill-downs ─────────────────────────────────────────────────────────
 
   @override
+  Future<Map<String, dynamic>> getDaySkinTemperature(String date) async {
+    final bundle = await _bundleForDate(date);
+    if (bundle == null) return const {};
+    return _skinTempBlock(bundle);
+  }
+
+  @override
   Future<Map<String, dynamic>> getDayHeart(String date) async {
     final b = await _bundleForDate(date);
     if (b == null) return const {};

@@ -187,7 +187,7 @@ class _StressMonitorScreenState extends State<StressMonitorScreen> {
         dayLabelOf(DateTime(now.year, now.month, now.day - i)),
     ];
     final i = days.indexOf(_day);
-    return detailScaffold(c, 'STRESS MONITOR', coachBubble: true,
+    return detailScaffold(c, 'Stress monitor', coachBubble: true,
         // WHOOP mode: WHOOP's gear, to the stress notifications.
         trailing: Look.whoop
             ? Pressable(

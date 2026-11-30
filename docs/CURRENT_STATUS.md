@@ -2,6 +2,20 @@
 
 Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Local Health screen improvements
+
+The iPhone Health overview groups the routes to Vitals, Trends, Live HR,
+Labs and Explore. Each opens at its own heading and keeps Back visible.
+Health Monitor shows the overnight date separately from the live band
+state, refreshes after new results and uses full-width tiles at large text
+sizes. Blood oxygen is explicitly unavailable from the recordings received.
+
+Vitals reads skin temperature and the other vitals for its selected date
+and hides the prior day's values while it loads. Personal comparisons use
+earlier recorded days and exclude imported readings. Labs displays each
+result's stored unit and date, and only shows a reference range when the
+unit matches. Physical iPhone verification and publication are pending.
+
 ## Local iPhone interior redesign
 
 Koop's iPhone drill-downs share a safe-area frame, large scrolling titles,

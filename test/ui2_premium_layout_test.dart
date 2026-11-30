@@ -12,6 +12,7 @@ import 'package:openstrap_edge/ui2/grammar.dart';
 import 'package:openstrap_edge/ui2/profile/customize.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
 import 'package:openstrap_edge/ui2/profile/settings.dart';
+import 'package:openstrap_edge/ui2/screens/health_screen.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart';
 import 'package:openstrap_edge/ui2/screens/home_sections.dart';
 import 'package:openstrap_edge/ui2/screens/more_screen.dart';
@@ -214,6 +215,17 @@ void main() {
     await capture('koop-settings-ios', const MoreSettingsView(whoopLook: true),
         fullPage: true);
     await capture('koop-more-ios', const Scaffold(body: MoreScreen()),
+        fullPage: true);
+    const health = HealthData(today: {
+      'status': {'overnight_day': '2026-11-28'},
+      'daily': {'resting_hr': {'value': 56, 'confidence': .8}},
+      'resp': {'value': 14.2, 'confidence': .7},
+      'hrv': {'rmssd': 68, 'confidence': .7},
+      'skin_temp': {'value': .3, 'delta_c': .2, 'confidence': .7},
+    });
+    await capture('koop-health-ios', const Scaffold(body: HealthScreen(data: health)),
+        fullPage: true);
+    await capture('koop-health-monitor-ios', const HealthMonitorRoute(initial: health),
         fullPage: true);
     await capture(
       'koop-font-choices',

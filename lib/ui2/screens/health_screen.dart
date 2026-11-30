@@ -3,9 +3,8 @@
 //
 // Rows, not a wall of cards. A card is a claim that something deserves your
 // attention; forty of them side by side is a claim about nothing. Overview is
-// a list you scan, Trends is where change lives, Vitals is what the sensor
-// measured, and Labs is what a laboratory measured — the only numbers in this
-// app that are absolute.
+// a list you scan, Trends shows change, Vitals shows dated readings, and Labs
+// holds results entered from lab reports.
 
 import 'package:flutter/material.dart';
 
@@ -21,6 +20,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/metric.dart';
 import '../../state/app_state.dart';
 import '../ui2.dart';
+import '../profile/profile.dart' show SetRow, settingsGroup;
 import 'circadian_detail.dart';
 import 'ecg.dart' show EcgEntryCard, pairedIsMaverickOf;
 import 'findings_log.dart';
@@ -123,6 +123,9 @@ class HealthData {
 
   /// The stored points for [key].
   List<ChartPoint> points(String key) => charts[key] ?? const [];
+
+  String? get overnightDay =>
+      (today['status'] as Map?)?['overnight_day']?.toString();
 
   /// [days] slots ending today, `null` where nothing was derived — the shape
   /// every painter in this app takes.
@@ -259,7 +262,7 @@ class VitalsData {
   /// Every derived day, newest first — what [DayNav] steers over.
   final List<String> days;
 
-  final Map<String, dynamic> timeline, lungs, wear, hrv;
+  final Map<String, dynamic> timeline, lungs, wear, hrv, skinTemperature;
   const VitalsData({
     this.day,
     this.days = const [],
@@ -267,24 +270,27 @@ class VitalsData {
     this.lungs = const {},
     this.wear = const {},
     this.hrv = const {},
+    this.skinTemperature = const {},
   });
 
   static Future<VitalsData> load(LocalRepository repo, {String? want}) async {
-    final today = await repo.getToday();
     final days = await repo.availableDays();
+    final today = want == null ? await repo.getToday() : null;
     final day = pickDay(
-        days, want, (today['status'] as Map?)?['today_day']?.toString());
+        days, want, (today?['status'] as Map?)?['today_day']?.toString());
     if (day == null) return VitalsData(days: days);
     final timeline = await repo.getDayTimeline(day);
+    final servedDay = timeline['date']?.toString() ?? day;
     return VitalsData(
       // The repository stamps the bundle it actually served; prefer it over the
       // day we asked for, which is what its own comment says to do.
-      day: timeline['date']?.toString() ?? day,
+      day: servedDay,
       days: days,
       timeline: timeline,
-      lungs: await repo.getDayLungs(day),
-      wear: await repo.getDayWear(day),
-      hrv: await repo.getDayHrv(day),
+      lungs: await repo.getDayLungs(servedDay),
+      wear: await repo.getDayWear(servedDay),
+      hrv: await repo.getDayHrv(servedDay),
+      skinTemperature: await repo.getDaySkinTemperature(servedDay),
     );
   }
 }
@@ -503,35 +509,32 @@ class HealthScreen extends StatefulWidget {
   // Each vital's verdict for WHOOP's Health Monitor card, by metric key.
   final status = <String, VitalStatus>{};
 
-  // ALL FIVE ROWS ARE READ FROM THE NIGHT, so all five take the same
-  // measured gap. `overnight: false` is for a row that is not — a hole at
-  // 2 AM says nothing about a daytime number, and offering it as the reason
-  // would be the invented cause the whole absence layer refuses.
-  // `rising` is the ONE value judgement a row makes, and it is per metric:
-  // resting heart rate falling is good news, HRV rising is. A metric this
-  // project makes no directional claim about takes [Rising.neither] and
-  // draws its arrow in ink — the direction is stated, the verdict is not
-  // invented.
-  void row(Metric m, IconData icon, Color col, String name, String sub,
-      String value, String unit, List<double?> series, String metricKey,
+  // All four rows share the overnight window; date their comparisons to it.
+  final night = d.overnightDay;
+  final nightStart = night == null ? null : localDayStartSec(night);
+
+  void row(Metric m, IconData icon, String name, String readingContext,
+      String unit, String metricKey,
       {String? whyAbsent,
       String? display,
-      bool overnight = true,
-      Rising rising = Rising.neither,
       String Function(double)? fmt}) {
     if (m.isEmpty) {
       final s = StatusCard.forMetric(
           l?.healthNoMetric(name.toLowerCase()) ??
               'No ${name.toLowerCase()}',
           m,
-          why: whyAbsent ?? '', gap: overnight ? d.nightGap : null);
+          why: whyAbsent ?? '', gap: d.nightGap);
       if (s != null) gaps.add(s);
       return;
     }
     // Against the reader's own usual range once there is one; until then
     // the tile says how many more nights the range needs.
-    final nr = normalRangeOf(d.measured(metricKey));
+    final imported = d.imported.contains(night);
+    final nr = imported
+        ? (range: null, nights: 0)
+        : normalRangeOf(d.measured(metricKey), before: nightStart);
     final v = m.value;
+    final source = imported ? 'Imported reading' : readingContext;
     status[metricKey] = VitalStatus.building;
     if (nr.range != null && v != null) {
       // Within or near is a tick, as WHOOP's card shows it.
@@ -546,6 +549,7 @@ class HealthScreen extends StatefulWidget {
           range: nr.range!,
           fmt: fmt ?? (x) => x.round().toString(),
           display: display,
+          readingContext: source,
           onTap: () => go(c, MetricDetail(metricKey)));
       return;
     }
@@ -559,29 +563,20 @@ class HealthScreen extends StatefulWidget {
         value: v.toDouble(),
         unit: unit,
         range: null,
-        note: left > 0
+        note: imported ? 'Personal comparison unavailable' : left > 0
             ? 'usual range in $left more night${left == 1 ? '' : 's'}'
             : null,
         fmt: fmt ?? (x) => x.round().toString(),
         display: display,
+        readingContext: source,
         onTap: () => go(c, MetricDetail(metricKey)));
   }
-
-  // Five of these rows come off the overnight block, and `getToday` holds
-  // that block over until today's settles. "Last night" / "Overnight" were
-  // fixed literals, so a days-old night was stated as last night's — while
-  // the Trends tab one tap away correctly said "as of 4 days ago" about the
-  // same numbers.
-  final night = heldOverNightOf(d.today);
-  String ofNight(String s) => night == null ? s : '$s · ${prettyDay(night)}';
 
   final sleepMin = d.sleepMin;
 
   final rhr = d.daily('resting_hr');
-  row(rhr, LucideIcons.heart, C.red, l?.healthRowRestingHr ?? 'Resting heart rate',
-      ofNight(l?.healthSubOvernight ?? 'Overnight'),
-      rhr.value == null ? '' : '${rhr.value!.round()}', 'bpm',
-      d.spark('resting_hr', 24), 'resting_hr',
+  row(rhr, LucideIcons.heart, l?.healthRowRestingHr ?? 'Resting heart rate',
+      l?.healthSubOvernight ?? 'Overnight', 'bpm', 'resting_hr',
       // Sleep duration and nocturnal RHR are gated separately, so "no night
       // was scored" is often the wrong reason and contradicts the Sleep row
       // sitting two lines down. Only the branch this screen can SEE is
@@ -589,18 +584,14 @@ class HealthScreen extends StatefulWidget {
       // Nocturnal resting heart rate: lower is the direction every part of
       // this app already treats as better — it is what the illness CUSUM
       // watches for a RISE, and what readiness scores as `lowerIsBetter`.
-      rising: Rising.bad,
       whyAbsent: sleepMin.isEmpty
           ? (l?.healthWhyReadFromSleep ??
               'Read from sleep, and no night was scored.')
           : '');
 
   final hrvMetric = d.hrv;
-  row(hrvMetric, LucideIcons.activity, C.green, l?.healthRowHrv ?? 'HRV',
-      ofNight(l?.healthSubRmssdAsleep ?? 'RMSSD, asleep'),
-      hrvMetric.value == null ? '' : '${hrvMetric.value!.round()}', 'ms',
-      d.spark('hrv', 24), 'hrv',
-      rising: Rising.good,
+  row(hrvMetric, LucideIcons.activity, l?.healthRowHrv ?? 'HRV',
+      l?.healthSubRmssdAsleep ?? 'RMSSD, asleep', 'ms', 'hrv',
       // Blaming signal quality unconditionally told a day-one user their
       // sensor produced dirty data on a night that never happened.
       whyAbsent: sleepMin.isEmpty
@@ -612,11 +603,8 @@ class HealthScreen extends StatefulWidget {
   // WHOOP's monitor shows the overnight four; both have their own screens.
 
   final respMetric = d.resp;
-  row(respMetric, LucideIcons.wind, C.teal, l?.healthRowRespRate ?? 'Respiratory rate',
-      ofNight(l?.healthSubAsleep ?? 'Asleep'),
-      respMetric.value == null ? '' : respMetric.value!.toStringAsFixed(1),
-      'br/min',
-      d.spark('resp_rate', 24), 'resp_rate',
+  row(respMetric, LucideIcons.wind, l?.healthRowRespRate ?? 'Respiratory rate',
+      'Estimated during sleep', 'br/min', 'resp_rate',
       fmt: (x) => x.toStringAsFixed(1),
       // DELIBERATELY UNJUDGED. Readiness scores a rise as a cost, but that
       // is a deviation from your own baseline, not a claim that breathing
@@ -640,22 +628,18 @@ class HealthScreen extends StatefulWidget {
   // stored quantity is standard deviations from the person's own nights, so
   // that is the unit printed — never degrees.
   final skin = metricOf(d.today['skin_temp']);
-  String signed(double x) =>
-      '${x >= 0 ? '+' : '−'}${x.abs().toStringAsFixed(1)}';
   // WHOOP's reading: degrees off your normal. Only a strap that measures real
   // degrees carries it; the tile itself stays on the SD scale its range uses.
   final skinBlock = d.today['skin_temp'];
   final deltaC =
       skinBlock is Map ? (skinBlock['delta_c'] as num?)?.toDouble() : null;
-  row(skin, LucideIcons.thermometer, C.orange,
+  row(skin, LucideIcons.thermometer,
       l?.healthRowSkinTemp ?? 'Skin temperature',
-      ofNight(l?.healthVsOwnNights ?? 'vs your own nights'),
-      skin.value == null ? '' : signed(skin.value!.toDouble()),
+      'Change from your usual',
       deltaC == null ? 'SD' : '',
-      d.spark('skin_temp', 24),
       'skin_temp',
-      fmt: signed,
-      display: deltaC == null ? null : '${signed(deltaC)} °C',
+      fmt: (v) => signedSkinTemperature(v),
+      display: deltaC == null ? null : '${signedSkinTemperature(deltaC)} °C',
       whyAbsent: sleepMin.isEmpty
           ? (l?.healthWhyReadOnlyFromSleep ??
               'Read only from sleep, and no night was scored.')
@@ -663,36 +647,46 @@ class HealthScreen extends StatefulWidget {
   return (tiles: tiles, status: status, gaps: gaps);
 }
 
-/// The Health Monitor opened from outside the Health tab (Home's tile): reads
-/// the same data the tab does, then shows [HealthMonitorScreen].
+String signedSkinTemperature(num value, {int digits = 1}) =>
+    '${value >= 0 ? '+' : '−'}${value.abs().toStringAsFixed(digits)}';
+
+/// A live Health Monitor route shared by Home and the Health overview.
 class HealthMonitorRoute extends StatefulWidget {
-  const HealthMonitorRoute({super.key});
+  final HealthData? initial;
+  const HealthMonitorRoute({super.key, this.initial});
 
   @override
   State<HealthMonitorRoute> createState() => _HealthMonitorRouteState();
 }
 
-class _HealthMonitorRouteState extends State<HealthMonitorRoute> {
+class _HealthMonitorRouteState extends State<HealthMonitorRoute> with RevisionReload {
   HealthData? _d;
   bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _d = widget.initial;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) reload();
+    });
   }
 
+  @override
+  void reload() => _load();
+
   Future<void> _load() async {
+    final token = beginRead(#monitor);
     final repo = repoOf(context);
     if (repo == null) {
-      setState(() => _d = const HealthData());
+      if (_d == null) setState(() => _d = const HealthData());
       return;
     }
     try {
       final d = await HealthData.load(repo);
-      if (mounted) setState(() => (_d = d, _failed = false));
+      if (stillNewest(#monitor, token)) setState(() => (_d = d, _failed = false));
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      if (stillNewest(#monitor, token)) setState(() => _failed = true);
     }
   }
 
@@ -717,10 +711,12 @@ class _HealthMonitorRouteState extends State<HealthMonitorRoute> {
     }
     final v = healthVitals(c, d);
     return HealthMonitorScreen(
+      night: d.overnightDay,
       tiles: [
         for (final k in kMonitorVitals) ?v.tiles[k],
       ],
       gaps: v.gaps,
+      unavailable: 'Blood oxygen is unavailable from the recordings Koop received.',
     );
   }
 }
@@ -834,15 +830,19 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     // the one already in flight, and neither may cancel Labs or Explore.
     final t = beginRead(#vitals);
     try {
-      final v = await VitalsData.load(repo, want: _vDay);
-      if (stillNewest(#vitals, t)) setState(() => (_v = v, _vFailed = false));
+      final requested = _vDay;
+      final v = await VitalsData.load(repo, want: requested);
+      if (stillNewest(#vitals, t)) {
+        setState(() => (_v = v, _vFailed = false,
+            _vDay = requested == null ? null : v.day));
+      }
     } catch (_) {
       if (stillNewest(#vitals, t)) setState(() => _vFailed = true);
     }
   }
 
   void _goVitalsDay(String day) {
-    setState(() => _vDay = day);
+    setState(() => (_vDay = day, _vFailed = false));
     _loadVitals(force: true);
   }
 
@@ -922,18 +922,28 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
   Widget build(BuildContext c) {
     final d = _d ?? const HealthData();
     final l = AppLocalizations.of(c);
-    final list = ListView(padding: pad, children: [
+    final ios = KoopPageBody.usesLargeTitle(c);
+    final name = l?.healthTitle ?? 'Health';
+    final list = ListView(key: PageStorageKey('health-$_tab'), padding: pad, children: [
       // WHOOP mode: WHOOP's Health tab has no tab strip — just its cards.
       // The other views open from the doors under them and come back here.
-      if (Look.whoop && _tab != 0)
+      if (ios) ...[
+        if (_tab == 0)
+          Row(children: [
+            Expanded(child: KoopPageHeading(name)),
+            InfoButton(name, kInfoHealth),
+          ])
+        else
+          KoopPageHeading(_tabsOf(l)[_tab]),
+      ] else if (Look.whoop && _tab != 0)
         NavBar(_tabsOf(l)[_tab], onBack: () => _select(0))
       else
-        ScreenTitle(l?.healthTitle ?? 'Health', info: kInfoHealth),
-      if (!Look.whoop)
+        ScreenTitle(name, info: kInfoHealth),
+      if (!ios && !Look.whoop)
         SubTabs([for (final i in _order) _tabsOf(l)[i]], _order.indexOf(_tab),
             (pos) => _select(_order[pos]),
             color: C.blue),
-      const SizedBox(height: S.x5),
+      if (!ios) const SizedBox(height: S.x5),
       if (_loading && _d == null)
         const Padding(
           padding: EdgeInsets.only(top: S.x8),
@@ -944,13 +954,23 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
           0 => _overview(c, d),
           1 => _explore(c),
           2 => _trends(c, d),
-          3 => _vitals(c, d),
+          3 => _vitals(c),
           5 => const _LiveTab(),
           6 => const StressMonitorView(),
           _ => _labs(c),
         },
     ]);
-    if (!Look.whoop || _tab != 0) return list;
+    if (ios && _tab != 0) {
+      return Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: S.x4),
+          child: Align(alignment: AlignmentDirectional.centerStart,
+              child: pageBackButton(c, onBack: () => _select(0))),
+        ),
+        Expanded(child: list),
+      ]);
+    }
+    if (ios || !Look.whoop || _tab != 0) return list;
     return Stack(children: [
       const Positioned(
           top: 0, left: 0, right: 0, height: 420, child: _WhoopGlow()),
@@ -962,7 +982,8 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
   Widget _overview(BuildContext c, HealthData d) {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
-    final (:tiles, :status, :gaps) = healthVitals(c, d);
+    final status = healthVitals(c, d).status;
+    final ios = KoopPageBody.usesLargeTitle(c);
 
     final illness = d.today['illness'];
     final state = illness is Map ? illness['state']?.toString() : null;
@@ -1074,51 +1095,47 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       ],
       // WHOOP mode: WHOOP's Health tab opens on a purple Healthspan band
       // with its "GET STARTED" door, then the two monitors.
-      if (Look.whoop) ...[
+      if (!ios && Look.whoop) ...[
         _whoopHealthspan(c, d),
         const SizedBox(height: S.x3),
-      ] else ...[
+      ] else if (!ios) ...[
         healthspan,
         const SizedBox(height: S.x3),
       ],
       // WHOOP's Health Monitor card: the four overnight vitals as ticks and
       // warnings, opening the per-vital cards (built here, shown there).
       HealthMonitorCard(
+        night: d.overnightDay,
         items: [
-          (LucideIcons.wind, 'Resp', status['resp_rate'] ?? VitalStatus.building),
+          (LucideIcons.wind, 'Resp', status['resp_rate'] ?? VitalStatus.unavailable),
           // WHOOP mode keeps WHOOP's order: SpO₂ second.
-          if (Look.whoop) _spo2,
-          (LucideIcons.heart, 'RHR', status['resting_hr'] ?? VitalStatus.building),
-          (LucideIcons.activity, 'HRV', status['hrv'] ?? VitalStatus.building),
+          if (!ios && Look.whoop) _spo2,
+          (LucideIcons.heart, 'RHR', status['resting_hr'] ?? VitalStatus.unavailable),
+          (LucideIcons.activity, 'HRV', status['hrv'] ?? VitalStatus.unavailable),
           (LucideIcons.thermometer, 'Temp',
-              status['skin_temp'] ?? VitalStatus.building),
-          if (!Look.whoop) _spo2,
+              status['skin_temp'] ?? VitalStatus.unavailable),
+          if (!ios && !Look.whoop) _spo2,
         ],
-        onTap: () => go(
-          c,
-          HealthMonitorScreen(
-            // WHOOP's grid order: breathing, resting heart rate, HRV, skin
-            // temperature. A vital with no reading last night has no tile;
-            // its reason is among the gaps under the grid.
-            tiles: [
-              for (final k in kMonitorVitals) ?tiles[k],
-            ],
-            gaps: [
-              ...gaps,
-              const StatusCard(
-                'Blood oxygen',
-                'Not available from this band. WHOOP works it out inside the '
-                    'band and sends it only to its own app; the readings Koop '
-                    'receives cannot give an oxygen level, so Koop shows none '
-                    'rather than a guess.',
-                icon: LucideIcons.droplet,
-              ),
-            ],
-          ),
-        ),
+        onTap: () => go(c, HealthMonitorRoute(initial: d)),
       ),
       const SizedBox(height: S.x3),
       _stressCard(c),
+      if (ios) ...[
+        const SizedBox(height: S.x5),
+        settingsGroup(c, 'Health readings', [
+          for (final (i, icon, sub) in [
+            (3, LucideIcons.activity, 'Daily readings and wear time'),
+            (2, LucideIcons.trendingUp, 'Changes over time'),
+            (5, LucideIcons.heartPulse, 'Heart rate from your connected band'),
+            (4, LucideIcons.flaskConical, 'Results you enter from lab reports'),
+            (1, LucideIcons.compass, 'Find a metric by topic'),
+          ])
+            SetRow(icon, C.blue, _tabsOf(l)[i], sub: sub,
+                onTap: () => _select(i)),
+        ]),
+        healthspan,
+        const SizedBox(height: S.x5),
+      ],
 
       // OBSERVATIONS — the illness watch, wrapped, plus a door to the other
       // three detectors.
@@ -1191,7 +1208,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       ),
 
       // WHOOP mode has no tab strip, so the other Health views are doors.
-      if (Look.whoop)
+      if (!ios && Look.whoop)
         Section(
           'More health',
           Column(children: [
@@ -1360,25 +1377,34 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
           icon: LucideIcons.chartLine,
         );
       }
-      final prior = s.length > 1
-          ? s.sublist(s.length - 1 - (s.length - 1).clamp(0, 28), s.length - 1)
-          : const <double>[];
-      // "vs your 28-day average" printed from the SECOND stored value, over a
-      // mean of one. The window has to say how many days it actually holds.
-      final mean =
-          prior.isEmpty ? null : prior.reduce((a, b) => a + b) / prior.length;
-      final base = against ?? mean;
-      final window = against != null
+      final newest = DateTime.fromMillisecondsSinceEpoch(pts.last.t * 1000);
+      final start = DateTime(newest.year, newest.month, newest.day - 28)
+              .millisecondsSinceEpoch ~/ 1000;
+      final today = (daysBehind(pts.last.t) ?? 0) <= 0;
+      final imported = d.imported.contains(dayLabelOf(newest));
+      final prior = [
+        for (final pt in d.measured(key))
+          if (pt.t >= start && pt.t < pts.last.t) pt,
+      ];
+      final usingNeed = !imported && today && against != null;
+      final mean = prior.isEmpty ? null
+          : prior.map((pt) => pt.v).reduce((a, b) => a + b) / prior.length;
+      final base = imported ? null : (usingNeed ? against : mean);
+      final continuous = prior.isNotEmpty && calendarDaysBetween(
+          DateTime.fromMillisecondsSinceEpoch(prior.first.t * 1000), newest)
+          == prior.length;
+      final window = usingNeed
           ? (againstLabel ?? '')
-          : (l?.healthVsDayAverage(prior.length) ??
-              'vs your ${prior.length}-day average');
+          : continuous
+              ? (l?.healthVsDayAverage(prior.length) ??
+                  'vs your ${prior.length}-day average')
+              : 'vs your average of ${prior.length} earlier readings';
       final delta = base == null ? 0.0 : s.last - base;
       final win = denseDays(pts, _trendRanges[_trendRange].$1);
       final metricKey = key == 'sleep' ? 'sleep' : key;
       // The hero number is the newest STORED point, which after a sync gap is
       // not today's. Say when it is from rather than let the card imply now.
-      final behind = daysBehind(pts.last.t) ?? 0;
-      final asOf = behind <= 0
+      final asOf = today
           ? ''
           : (l?.healthAsOf(axisDay(pts.last.t)) ?? ' · as of ${axisDay(pts.last.t)}');
       return TrendCard(
@@ -1388,7 +1414,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
         base == null
             ? (l?.healthNoBaseline ?? 'no baseline')
             : (key == 'sleep' ? hm(delta.abs()) : metricValue(unit, delta.abs())),
-        '${base == null ? (l?.healthFirstReadings ?? 'first readings') : window}$asOf',
+        '${imported ? 'Imported reading' : base == null ? (l?.healthFirstReadings ?? 'first readings') : window}$asOf',
         win,
         col,
         up: delta >= 0,
@@ -1485,7 +1511,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
   }
 
   // ─────────────── VITALS ───────────────
-  Widget _vitals(BuildContext c, HealthData d) {
+  Widget _vitals(BuildContext c) {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     final v = _v;
@@ -1500,16 +1526,29 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
               child: Center(child: CircularProgressIndicator()),
             );
     }
+    final selectedDay = _vDay ?? v.day;
+    final dayPicker = dayNavRow(selectedDay, v.days, _goVitalsDay);
+    if (_vFailed || selectedDay != v.day) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...dayPicker,
+        if (_vFailed)
+          _readFailed(l?.healthWhatVitals ?? 'vitals', () {
+            setState(() => _vFailed = false);
+            _loadVitals(force: true);
+          })
+        else
+          const Padding(
+            padding: EdgeInsets.only(top: S.x8),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+      ]);
+    }
 
     // WHICH DAY this tab is showing. Every row here used to say "Today" for a
     // day the loader had fallen back to, which after a sync gap is days ago.
     final behind = _behind(v.day);
     final isToday = behind == null || behind <= 0;
     final dayWord = isToday ? (l?.healthToday ?? 'Today') : prettyDay(v.day);
-    // Skin temperature comes off the latest OVERNIGHT bundle, not the day the
-    // other three rows describe, so it gets its own night when they differ.
-    final tempNight = heldOverNightOf(d.today);
-
     final highs = v.timeline['highs'];
     num? high(String k) {
       final e = highs is Map ? highs[k] : null;
@@ -1521,7 +1560,8 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     final resp = respBlock is Map ? respBlock['value'] as num? : null;
     final worn = v.wear['worn_min'] as num?;
     final coverage = v.wear['coverage_pct'] as num?;
-    final skinTemp = metricOf(d.today['skin_temp']);
+    final skinTemp = metricOf(v.skinTemperature);
+    final deltaC = v.skinTemperature['delta_c'] as num?;
     final rmssd = v.hrv['rmssd'] as num?;
     // MetricRow, not a private copy of it. The one this screen used to grow
     // stacked the value over its qualifier in a shrink-wrapped column, so
@@ -1537,8 +1577,8 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       if (resp != null)
         MetricRow(LucideIcons.wind, C.teal, l?.healthRowRespRate ?? 'Respiratory rate',
             resp.toStringAsFixed(1),
-            sub: l?.healthSubAsleep ?? 'Asleep', unit: 'br/min'),
-      if (skinTemp.value != null)
+            sub: 'Estimated during sleep', unit: 'br/min'),
+      if (!skinTemp.isEmpty)
         // NAME THE QUANTITY. This is `skin_temp_z` — standard deviations from
         // the user's own baseline. It printed signed and unitless beside a
         // heart rate in bpm, so it read as °C; and the sleep scrub's
@@ -1546,13 +1586,10 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
         // median), which is why neither may go unlabelled.
         MetricRow(LucideIcons.thermometer, C.orange,
             l?.healthRowSkinTemp ?? 'Skin temperature',
-            '${skinTemp.value! >= 0 ? '+' : '−'}'
-                '${skinTemp.value!.abs().toStringAsFixed(2)}',
-            sub: tempNight == null
-                ? (l?.healthVsOwnNights ?? 'vs your own nights')
-                : (l?.healthVsOwnNightsOn(prettyDay(tempNight)) ??
-                    'vs your own nights · ${prettyDay(tempNight)}'),
-            unit: 'SD',
+            signedSkinTemperature(deltaC ?? skinTemp.value!,
+                digits: deltaC == null ? 2 : 1),
+            sub: 'Change from your usual skin temperature',
+            unit: deltaC == null ? 'SD' : '°C',
             // Both this row and the wear row below it carry a FULL, written,
             // cited spec in `metric_detail.dart` that no tap in the app opened.
             // The number was on screen and its method was unreachable.
@@ -1571,7 +1608,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     ];
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ...dayNavRow(_vDay ?? v.day, v.days, _goVitalsDay),
+      ...dayPicker,
       if (rows.isEmpty)
         StatusCard(
           l?.healthNothingMeasuredDay ?? 'Nothing measured for this day',
@@ -1608,52 +1645,11 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
               'ms',
               l?.healthTimeFrequencyNonLinear ?? 'Time, frequency and non-linear',
               C.green,
-              preview: _hrvPreview(c, d),
-              onTap: () => go(c, const Investigate('hrv'))),
+              onTap: () => go(c, Investigate('hrv', day: v.day))),
         ),
     ]);
   }
 
-  /// The HRV preview inside the deep-dive card. Framed like every other chart:
-  /// what it is, what it is measured in, what the heights mean, and how far
-  /// back it reaches — all read off the series actually drawn.
-  Widget _hrvPreview(BuildContext c, HealthData d) {
-    const days = 30;
-    final pts = d.points('hrv');
-    // The window is thirty CALENDAR nights, dense, ending last night. The list
-    // used to be the newest thirty STORED nights, which after a sync gap could
-    // span two months while both axis labels — counted off the array — claimed
-    // it spanned thirty. Nights with no record are holes, not joined across.
-    final win = denseDays(pts, days);
-    final have = [for (final v in win) ?v];
-    final axis = AxisSpec.of(have, ticks: 2);
-    final p = P.of(c);
-    final l = AppLocalizations.of(c);
-    return ChartFrame(
-      title: l?.healthRmssdOfLastNights(have.length, days) ??
-          'RMSSD, ${have.length} of the last $days nights',
-      unit: 'ms',
-      height: 48,
-      yAxis: axis,
-      xLabels: have.length < 2
-          ? const []
-          : [
-              l?.healthNightsAgo(days - 1) ?? '${days - 1} nights ago',
-              l?.healthSubLastNight ?? 'Last night',
-            ],
-      empty: have.length < 2
-          ? NoData(
-              message: l?.healthOneNightNotTrend ?? 'One night is not a trend yet')
-          : null,
-      series: win,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: LineChart(win, p.on(C.green), t: animate(c, 1), axis: axis),
-      ),
-    );
-  }
-
-  // ─────────────── EXPLORE ───────────────
   Widget _explore(BuildContext c) {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
@@ -1687,13 +1683,6 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
             unit: l?.healthMeasuresUnit ?? 'measures'),
       ),
       const SizedBox(height: S.x3),
-      // Not a promise of insight — a statement of what a tap gets you. Every
-      // row below opens the same drill-down: the chart, your own range, the
-      // method in full, and the paper it came from.
-      Text(
-          l?.healthEachOneOpens ??
-              'Each one opens its chart, your own range, and how it is worked out.',
-          style: F.over.copyWith(color: p.ink3, height: 1.6)),
       for (final f in _catalogue) _family(c, p, f, e.counts),
     ]);
   }
@@ -1785,16 +1774,18 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     // Newest draw per marker. `labResults` is already taken_on DESC.
     final latest = <String, Map<String, dynamic>>{};
     for (final r in l.results) {
-      latest.putIfAbsent(r['marker'].toString(), () => r);
+      final value = r['value'];
+      if (value is num && value.isFinite) {
+        latest.putIfAbsent(r['marker'].toString(), () => r);
+      }
     }
     final byKey = {for (final m in l.markers) m.key: m};
     // A stored result with no number is not a measurement — it is dropped, the
     // way MonoTable drops an empty row. A bare em-dash in a lab column reads as
     // "the assay failed", which is a claim about your blood.
-    final rows = latest.values.where((r) => r['value'] is num).toList()
+    final rows = latest.values.toList()
       ..sort((a, b) => (byKey[a['marker']]?.label ?? '')
           .compareTo(byKey[b['marker']]?.label ?? ''));
-    final lastDraw = l.results.isEmpty ? null : l.results.first['taken_on'];
     // Markers the user named themselves — the only ones whose DEFINITION is
     // theirs to remove. A catalogue marker is the app's and stays.
     final mine = l.markers.where((m) => m.custom).toList();
@@ -1808,9 +1799,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       if (rows.isEmpty)
         StatusCard(
           loc?.healthNoLabResults ?? 'No lab results',
-          loc?.healthNoLabResultsBody ??
-              'Nothing logged. Anything you add here stays on this device, '
-                  'and anything you remove is gone from it.',
+          'Add the value, unit and date from your lab report.',
           icon: LucideIcons.testTube,
         )
       else ...[
@@ -1825,11 +1814,6 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
             ],
           ]),
         ),
-        const SizedBox(height: S.x3),
-        Text(
-            loc?.healthLastPanel(lastDraw?.toString() ?? '') ??
-                'Last panel ${lastDraw ?? ''} · logged by hand',
-            style: F.over.copyWith(color: p.ink3)),
       ],
       if (mine.isNotEmpty) _myMarkers(p, mine, counts),
       const SizedBox(height: S.x4),
@@ -1848,71 +1832,56 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     ]);
   }
 
-  Widget _lab(P p, LabMarker? m, Map<String, dynamic> r, String? sex,
+  Widget _lab(P p, LabMarker? marker, Map<String, dynamic> row, String? sex,
       VoidCallback onRemove) {
     final l = AppLocalizations.of(context);
-    final v = (r['value'] as num?)?.toDouble();
-    final unit = (r['unit'] ?? m?.unit ?? '').toString();
-    final range = m?.rangeFor(sex);
-    final inRange = v == null || m == null ? null : m.inRange(v, sex: sex);
+    final name = marker?.label ?? row['marker'].toString();
+    final date = row['taken_on'].toString();
+    final value = (row['value'] as num).toDouble();
+    final unit = (row['unit'] as String?)?.trim();
+    final compatible = unit != null && unit == marker?.unit.trim();
+    final reference = marker?.rangeFor(sex);
+    final range = compatible ? reference : null;
 
-    // The whole row is the control, with the bin as its affordance — the same
-    // shape a logged meal takes, and it costs no width, which at 3x text is
-    // the difference between a row that fits and one that overflows.
-    return Pressable(
-      onTap: onRemove,
-      semanticLabel: l?.healthRemoveMarkerFrom(
-              (m?.label ?? r['marker']).toString(), r['taken_on'].toString()) ??
-          'Remove ${m?.label ?? r['marker']} from ${r['taken_on']}',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: S.x3),
-        child: Row(children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              // No interval means NO OPINION — a grey dot, never a green one.
-              color: inRange == null
-                  ? p.ink3
-                  : (inRange ? p.on(C.green) : p.on(C.orange)),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: S.x3),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(m?.label ?? r['marker'].toString(),
-                  style: F.body.copyWith(color: p.ink)),
-              Text(
-                  range == null
-                      ? (l?.healthNoReferenceInterval(r['taken_on'].toString()) ??
-                          'No reference interval · ${r['taken_on']}')
-                      : (l?.healthTypicalRange(_num(range.low), _num(range.high),
-                              r['taken_on'].toString()) ??
-                          'Typical ${_num(range.low)}–${_num(range.high)} · '
-                              '${r['taken_on']}'),
-                  style: F.over.copyWith(color: p.ink3)),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: S.x3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, style: F.head.copyWith(color: p.ink)),
+            Text('$date · Entered manually', style: F.cap.copyWith(color: p.ink2)),
+            const SizedBox(height: S.x2),
+            Wrap(spacing: S.x2, crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+              Text(_labDisplayValue(marker, value, unit),
+                  style: F.n17.copyWith(color: p.ink)),
+              if (unit == null)
+                Text('Unit unavailable', style: F.cap.copyWith(color: p.ink2))
+              else if (unit.isNotEmpty)
+                Text(unit, style: F.body.copyWith(color: p.ink2)),
             ]),
-          ),
-          const SizedBox(width: S.x2),
-          Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(v == null ? '' : (m?.format(v) ?? v.toString()),
-                    style: F.n17.copyWith(
-                        color: inRange == false ? p.on(C.orange) : p.ink)),
-                const SizedBox(width: 3),
-                Text(unit, style: F.over.copyWith(color: p.ink3)),
-              ]),
-          // This is the user's own blood work in an app that keeps it on their
-          // phone; being able to take it back out is the premise, not a setting.
-          const SizedBox(width: S.x2),
-          Icon(LucideIcons.trash2, size: 16, color: p.ink3),
-        ]),
-      ),
+            if (range != null)
+              Text('Koop reference range: ${_num(range.low)}–${_num(range.high)}',
+                  style: F.cap.copyWith(color: p.ink2))
+            else if (reference != null && unit != null)
+              Text('Reference range uses a different unit',
+                  style: F.cap.copyWith(color: p.ink2)),
+          ]),
+        ),
+        Pressable(
+          onTap: onRemove,
+          semanticLabel: l?.healthRemoveMarkerFrom(name, date) ??
+              'Remove $name from $date',
+          child: Icon(LucideIcons.trash2, size: 17, color: p.ink3),
+        ),
+      ]),
     );
   }
+
+  String _labDisplayValue(LabMarker? marker, double value, String? unit) =>
+      unit != null && unit == marker?.unit.trim()
+          ? marker!.format(value)
+          : value.toString();
 
   /// One reading of one marker on one date. Named in full before it goes:
   /// there is no undo here, and a generic "are you sure?" over a column of
@@ -1924,12 +1893,14 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     final takenOn = r['taken_on'].toString();
     final label = m?.label ?? marker;
     final v = (r['value'] as num).toDouble();
-    final unit = (r['unit'] ?? m?.unit ?? '').toString();
+    final unit = (r['unit'] as String?)?.trim();
+    final reading = _labDisplayValue(m, v, unit);
     // The row on screen is the NEWEST draw of its marker, so an earlier one
     // takes its place rather than the marker disappearing — which without
     // being told reads as the delete having failed.
     final older = l.results.firstWhere(
-      (o) => o['marker'] == marker && o['taken_on'] != takenOn,
+      (o) => o['marker'] == marker && o['taken_on'] != takenOn &&
+          o['value'] is num && (o['value'] as num).isFinite,
       orElse: () => const <String, dynamic>{},
     )['taken_on'];
 
@@ -1937,8 +1908,8 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       context,
       title: loc?.healthRemoveLabelFrom(label, takenOn) ??
           'Remove $label from $takenOn?',
-      body: (loc?.healthRemoveLabBody(m?.format(v) ?? _num(v), unit) ??
-              'The ${m?.format(v) ?? _num(v)} $unit you logged for that draw. '
+      body: (loc?.healthRemoveLabBody(reading, unit ?? '') ??
+              'The ${(reading + (unit == null ? '' : ' $unit')).trim()} you logged for that draw. '
                   'It leaves this device and there is no undo.') +
           (older == null
               ? ''
@@ -2195,8 +2166,8 @@ class _LiveTabState extends State<_LiveTab> {
         const LiveHrCard(),
       const SizedBox(height: S.x3),
       Text(
-        'Streams from the band about once a second while this tab is open. '
-        'Nothing here is stored; your history comes from the band sync.',
+        'Live readings come from your connected band. '
+        'Your saved history is updated when the band syncs.',
         style: F.cap.copyWith(color: p.ink3),
       ),
       const SizedBox(height: S.x5),

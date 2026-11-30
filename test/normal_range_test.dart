@@ -9,6 +9,14 @@ import 'package:openstrap_edge/ui2/range_row.dart';
 int _day(int d) => DateTime(2026, 9, d, 7).millisecondsSinceEpoch ~/ 1000;
 
 void main() {
+  test('a dated reading uses only history before that day', () {
+    final result = normalRangeOf([
+      for (var d = 1; d <= 7; d++) (t: _day(d), v: 50.0 + d),
+      for (var d = 8; d <= 11; d++) (t: _day(d), v: 150.0 + d),
+    ], before: _day(8));
+    expect(result.nights, 7);
+    expect(result.range!.hi, 55.5);
+  });
   test('withholds the range under a week of earlier nights, and counts them',
       () {
     final pts = [for (var d = 1; d <= 7; d++) (t: _day(d), v: 50.0 + d)];

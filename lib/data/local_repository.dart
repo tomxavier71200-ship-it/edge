@@ -116,6 +116,8 @@ abstract class LocalRepository {
       throw UnimplementedError('re-layer: getDayHeart');
   Future<Map<String, dynamic>> getDayLungs(String date) =>
       throw UnimplementedError('re-layer: getDayLungs');
+  Future<Map<String, dynamic>> getDaySkinTemperature(String date) async =>
+      const {};
   Future<Map<String, dynamic>> getDayWear(String date) =>
       throw UnimplementedError('re-layer: getDayWear');
 

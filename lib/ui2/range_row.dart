@@ -60,7 +60,7 @@ class NormalRange {
   double edgeFor(double v) => v > hi ? hi : lo;
 }
 
-/// The usual range from [pts], compared against the NEWEST point: the middle
+/// The usual range from [pts], before the supplied cutoff or newest point: the middle
 /// half (25th to 75th percentile) of the [kRangeNights] most recent earlier
 /// points in the [kRangeWindowDays] before it. Percentiles, not mean ± SD:
 /// one odd night barely moves them. Null — no band, no verdict — with fewer
@@ -73,10 +73,10 @@ class NormalRange {
 /// Also returns how many earlier nights there are, so a row without a range
 /// can say how close it is to having one.
 ({NormalRange? range, int nights}) normalRangeOf(
-    List<({int t, double v})> pts) {
-  if (pts.length < 2) return (range: null, nights: 0);
+    List<({int t, double v})> pts, {int? before}) {
+  if (pts.isEmpty) return (range: null, nights: 0);
   final sorted = [...pts]..sort((a, b) => a.t.compareTo(b.t));
-  final newest = sorted.last.t;
+  final newest = before ?? sorted.last.t;
   // Calendar days back from the newest night, not 30 × 86400 s — the window
   // should not gain or lose an hour's worth of night across a DST change.
   final nd = DateTime.fromMillisecondsSinceEpoch(newest * 1000);
@@ -225,6 +225,7 @@ class RangeTile extends StatelessWidget {
   /// chip says so with [note] instead of judging the value.
   final NormalRange? range;
   final String? note;
+  final String? readingContext;
   final String Function(double) fmt;
   final VoidCallback? onTap;
 
@@ -243,6 +244,7 @@ class RangeTile extends StatelessWidget {
     required this.range,
     required this.fmt,
     this.note,
+    this.readingContext,
     this.onTap,
     this.display,
   });
@@ -270,21 +272,18 @@ class RangeTile extends StatelessWidget {
                 ? 'near ${fmt(r.edgeFor(value))}'
                 : '$word ${fmt(r.lo)}–${fmt(r.hi)}';
     final shown = display ?? fmt(value);
+    final label = [name, '$shown $unit'.trim(), ?readingContext,
+      chip].join(', ');
     return Surface(
       onTap: onTap,
-      semanticLabel: r == null
-          ? '$name, $shown $unit, $chip'
-          : display != null
-              ? '$name, $shown $unit, $chip'
-              : '$name, $shown $unit, $word your usual '
-                  '${fmt(r.lo)} to ${fmt(r.hi)}',
+      semanticLabel: label,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, size: 18, color: p.ink3),
           const SizedBox(width: S.x2),
           Expanded(
             child: Text(name.toUpperCase(),
-                maxLines: 2,
+                maxLines: bigText(c) ? null : 2,
                 style: F.over.copyWith(color: p.ink2, letterSpacing: 1.4)),
           ),
         ]),
@@ -304,6 +303,10 @@ class RangeTile extends StatelessWidget {
             ],
           ),
         ),
+        if (readingContext case final contextLabel?) ...[
+          const SizedBox(height: S.x2),
+          Text(contextLabel, style: F.cap.copyWith(color: p.ink2)),
+        ],
         const SizedBox(height: S.x3),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: S.x2, vertical: S.x1),
@@ -322,7 +325,7 @@ class RangeTile extends StatelessWidget {
             const SizedBox(width: S.x1),
             Flexible(
               child: Text(chip,
-                  maxLines: 2,
+                  maxLines: bigText(c) ? null : 2,
                   style: F.cap.copyWith(color: col, fontWeight: FontWeight.w600)),
             ),
           ]),
