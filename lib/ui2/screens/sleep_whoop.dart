@@ -640,11 +640,9 @@ class AsleepAwakeCard extends StatelessWidget {
     final total = asleepMin + awakeMin;
     final f = total <= 0 ? 0.0 : asleepMin / total;
     final e = efficiency;
-    Widget detail(String label, String value) {
-      final name = Text(
-        label,
-        style: F.over.copyWith(color: p.ink2, letterSpacing: 1.4),
-      );
+    final labelStyle = F.over.copyWith(color: p.ink2, letterSpacing: 1.4);
+    Widget detail(String label, String value, TextStyle style) {
+      final name = Text(label, style: style);
       final amount = Text(value, style: F.n24.copyWith(color: p.ink));
       if (bigText(c)) {
         return Column(
@@ -668,7 +666,7 @@ class AsleepAwakeCard extends StatelessWidget {
               higherBetter: true),
         ],
         const SizedBox(height: S.x4),
-        detail('ASLEEP', _hm(asleepMin)),
+        detail('ASLEEP', _hm(asleepMin), labelStyle),
         const SizedBox(height: S.x2),
         if (awakeSpans.isNotEmpty)
           SizedBox(
@@ -694,12 +692,16 @@ class AsleepAwakeCard extends StatelessWidget {
             ),
           ),
         const SizedBox(height: S.x2),
-        detail('AWAKE', _hm(awakeMin)),
+        detail('AWAKE', _hm(awakeMin), labelStyle),
         if (wakeEvents != null) ...[
           const SizedBox(height: S.x3),
           Divider(color: p.line, height: 1),
           const SizedBox(height: S.x3),
-          detail('WAKE EVENTS', '$wakeEvents'),
+          detail(
+            'WAKE EVENTS',
+            '$wakeEvents',
+            labelStyle.copyWith(color: p.ink, fontWeight: FontWeight.w700),
+          ),
         ],
       ]),
     );

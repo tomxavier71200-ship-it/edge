@@ -602,47 +602,45 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
 
     final p = P.of(c);
     final n = d.night;
-    final performance = _perfOf(d, n);
     final unusual = _unusual(c, p, d, n);
-    final whoop = Look.whoop;
-    final timeline = [
-      const SizedBox(height: S.x3),
-      _night(c, p, d, n),
-      if (_scrub != null) _scrubCard(c, p, d),
-    ];
 
+    // The bar names the night (WHOOP: TODAY / YESTERDAY / the weekday) and is
+    // the stepper; the ring below names the metric.
     return detailScaffold(c, title, info: kInfoSleep, coachBubble: true,
         center: center, [
-      if (whoop) ...[
-        if (performance != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: S.x4),
-            child: Center(child: _performanceDial(performance)),
-          ),
-      ] else ...[
-        _nightSummary(c, p, d, performance),
-        ...?_windowCard(c, p, d, n),
-        ..._napsButton(c, l, d.day),
-      ],
-      ..._performanceFactors(p, d, n),
+
+      // ── WHOOP'S SCREEN, in WHOOP's order ──
+      // 0 · performance, and the four things that made it
+      ..._performance(p, d, n),
+
+      // 1 · LAST NIGHT'S SLEEP: hours with the night's heart rate, then the
+      //     stages against the person's typical range
       _lastNightHeader(c, p, d),
       ?_overnightHr(d, n),
       if (_stageCard(c, d, n) case final card?) ...[
         const SizedBox(height: S.x3),
         card,
       ],
-      if (!whoop) ...timeline,
 
+      // 2 · need, consistency, efficiency, stress
       ..._whoopCards(c, d, n),
+
+      // 3 · the week
       ..._weekly(c, p, d),
 
-      if (whoop) ...[
-        const SizedBox(height: S.x4),
-        _nightSummary(c, p, d, null),
-        ...timeline,
+      // Not in WHOOP mode: WHOOP's Sleep screen ends with its week.
+      if (!Look.whoop) ...[
+        // ── KOOP'S OWN, below WHOOP's ──
+        // The night itself: when it ran, in bed and watched, the hypnogram.
+        Section('The night', _nightSummary(c, p, d, n)),
+        const SizedBox(height: S.x3),
+        _night(c, p, d, n),
+        if (_scrub != null) _scrubCard(c, p, d),
+
+        // Whose window this is, and naps.
         ...?_windowCard(c, p, d, n),
         ..._napsButton(c, l, d.day),
-      ] else ...[
+
         // ── AGAINST THE USER'S OWN NIGHTS ──
         if (_versusUsual(c, p, d, n) case final versus?)
           Section(l?.sleepDetailVersusUsualSection ?? 'Against your usual', versus),
@@ -678,11 +676,12 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     ]);
   }
 
-  /// The sleep contributors, each shown only when its input exists.
+  /// The performance dial and its contributors. Each appears when its input
+  /// exists. Hours vs. needed and the composite are separate metrics.
   ///
   /// The bands are display bands, stated in the legend, not a clinical scale.
-  List<Widget> _performanceFactors(
-      P p, SleepData d, Map<String, dynamic> n) {
+  List<Widget> _performance(P p, SleepData d, Map<String, dynamic> n) {
+    final perf = _perfOf(d, n);
     final sri = d.sri;
     // `efficiency` is 0…1 on the night; the rows print whole percent.
     final effRaw = (n['efficiency'] as num?)?.toDouble();
@@ -712,20 +711,35 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
                 ? Band3.poor
                 : (stress >= 1 ? Band3.sufficient : Band3.optimal)),
     ];
-    if (rows.isEmpty) return const [];
+    if (perf == null && rows.isEmpty) return const [];
     return [
-      Surface(
-        pad: const EdgeInsets.fromLTRB(S.x4, S.x1, S.x4, S.x4),
-        child: Column(children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) Divider(color: p.line, height: 1),
-            rows[i],
-          ],
-          const SizedBox(height: S.x3),
-          const BandLegend(),
-        ]),
-      ),
-      const SizedBox(height: S.x4),
+      if (perf != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: S.x4),
+          child: RingHero(
+            tag: RingHero.of('sleep'),
+            child: HeroDial(
+              value: (perf / 100).clamp(0.0, 1.0),
+              color: C.sleep,
+              number: (t) => '${(perf * t).round()}%',
+              label: 'Sleep performance',
+            ),
+          ),
+        ),
+      if (rows.isNotEmpty) ...[
+        Surface(
+          pad: const EdgeInsets.fromLTRB(S.x4, S.x1, S.x4, S.x4),
+          child: Column(children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) Divider(color: p.line, height: 1),
+              rows[i],
+            ],
+            const SizedBox(height: S.x3),
+            const BandLegend(),
+          ]),
+        ),
+        const SizedBox(height: S.x4),
+      ],
     ];
   }
 
@@ -850,7 +864,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       restorativeUsualMin: restHist.length < kBaselineMin
           ? null
           : restHist.reduce((a, b) => a + b) / restHist.length,
-      note: 'Stages are estimated from the wrist. Deep is the least certain. '
+      note: 'Stages are estimated from the wrist; Deep is the least certain. '
           'The dashed box is the middle half of your own recent nights.',
     );
   }
@@ -1170,48 +1184,23 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     return out;
   }
 
-  Widget _performanceDial(double performance, {double size = 280}) => RingHero(
-        tag: RingHero.of('sleep'),
-        child: HeroDial(
-          value: (performance / 100).clamp(0.0, 1.0),
-          color: C.sleep,
-          number: (t) => '${(performance * t).round()}%',
-          label: 'Sleep performance',
-          size: size,
-        ),
-      );
-
-  /// Put the overnight duration, its window and recording coverage together.
-  Widget _nightSummary(BuildContext c, P p, SleepData d, double? performance) {
+  /// Total sleep, the clock window, and the recorded portion of time in bed.
+  Widget _nightSummary(
+      BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
     final l = AppLocalizations.of(c);
-    final n = d.night;
     final tst = n['duration_min'] as num?;
+    final eff = n['efficiency'] as num?;
     final inBed = n['in_bed_min'] as num?;
     final from = clockOfTs(n['onset_ts'] as num?);
     final to = clockOfTs(n['wake_ts'] as num?);
     final gap = d._recordingGap;
-    final metrics = [
-      if (inBed != null) (l?.sleepDetailInBed ?? 'IN BED', hm(inBed)),
-      if (inBed != null && gap > 0) ...[
-        (l?.sleepDetailWatched ?? 'WATCHED', hm(inBed - gap)),
-        (l?.dayTimelineNotRecorded ?? 'Not recorded', hm(gap)),
-      ],
-    ];
+    final watched = inBed != null && gap > 0 ? inBed - gap : null;
     return Surface(
-      color: performance == null
-          ? null
-          : Color.alphaBlend(p.on(C.sleep).withValues(alpha: .06), p.card),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (performance != null) ...[
-          Center(child: _performanceDial(performance, size: 190)),
-          const SizedBox(height: S.x4),
-          Divider(color: p.line, height: 1),
-          const SizedBox(height: S.x4),
-        ],
-        Text(l?.sleepDetailTimeAsleep ?? 'Time asleep',
-            style: F.body.copyWith(color: p.ink2)),
+        Text(hm(tst), style: F.n48.copyWith(color: p.ink)),
         const SizedBox(height: S.x1),
-        Text(hm(tst), style: F.n34.copyWith(color: p.ink)),
+        Text(l?.sleepDetailTotalSleep ?? 'Total sleep',
+            style: F.cap.copyWith(color: p.ink3)),
         if (from.isNotEmpty && to.isNotEmpty) ...[
           const SizedBox(height: S.x4),
           Row(children: [
@@ -1224,22 +1213,27 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
             ),
           ]),
         ],
-        if (metrics.isNotEmpty) ...[
+        if (inBed != null || eff != null) ...[
           const SizedBox(height: S.x4),
-          Wrap(
-            spacing: S.x5,
-            runSpacing: S.x3,
-            children: [
-              for (final (label, value) in metrics)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: F.cap.copyWith(color: p.ink2)),
-                    const SizedBox(height: S.x1),
-                    Text(value, style: F.n24.copyWith(color: p.ink)),
-                  ],
-                ),
-            ],
+          InlineMetrics([
+            if (inBed != null) (l?.sleepDetailInBed ?? 'IN BED', hm(inBed), C.indigo),
+            if (watched != null)
+              (l?.sleepDetailWatched ?? 'WATCHED', hm(watched), C.sky),
+            if (eff != null)
+              (watched == null
+                  ? (l?.sleepDetailAsleepOfThat ?? 'ASLEEP OF THAT')
+                  : (l?.sleepDetailAsleep ?? 'ASLEEP'),
+                  _pct(eff * 100), C.green),
+          ]),
+        ],
+        if (watched != null) ...[
+          const SizedBox(height: S.x3),
+          Text(
+            l?.sleepDetailWatchedExplain(hm(watched), hm(inBed!)) ??
+                'We watched ${hm(watched)} of your ${hm(inBed!)} in bed; the rest '
+                    'is not a measurement. Asleep, and the stage shares below, are out '
+                    'of the time we watched.',
+            style: F.over.copyWith(color: p.ink3, height: 1.5),
           ),
         ],
       ]),

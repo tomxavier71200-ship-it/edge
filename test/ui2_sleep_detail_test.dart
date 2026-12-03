@@ -14,7 +14,8 @@ import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/models/metric.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
-import 'package:openstrap_edge/ui2/screens/sleep_whoop.dart' show StageRangesCard;
+import 'package:openstrap_edge/ui2/screens/sleep_whoop.dart'
+    show AsleepAwakeCard, OvernightHrCard, StageRangesCard;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:provider/provider.dart';
 
@@ -154,22 +155,30 @@ void main() {
       ),
     ));
     await t.pumpAndSettle();
-    expect(find.text('7h 23m'), findsOneWidget);
+    final overnight = find.byType(OvernightHrCard);
+    final oldDuration = find.descendant(
+      of: overnight,
+      matching: find.text('7:23'),
+    );
+    expect(oldDuration, findsOneWidget);
 
     await t.tap(find.bySemanticsLabel('Previous day'));
     await t.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.text('7h 23m'), findsNothing);
+    expect(oldDuration, findsNothing);
 
     oldNight.completeError(StateError('Read interrupted'));
     await t.pumpAndSettle();
     expect(find.text('Sleep could not be loaded'), findsOneWidget);
-    expect(find.text('7h 23m'), findsNothing);
+    expect(oldDuration, findsNothing);
 
     repo.loadNight = (_) async => _night(tst: 326);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
-    expect(find.text('5h 26m'), findsOneWidget);
+    expect(
+      find.descendant(of: overnight, matching: find.text('5:26')),
+      findsOneWidget,
+    );
     expect(find.text('Sleep could not be loaded'), findsNothing);
   });
 
@@ -191,7 +200,7 @@ void main() {
     );
     expect(find.text('77%'), findsOneWidget);
     expect(t.getTopLeft(find.text('77%')).dy,
-        lessThan(t.getTopLeft(find.text('Time asleep')).dy));
+        lessThan(t.getTopLeft(find.text('Total sleep')).dy));
     expect(find.text('61%'), findsWidgets);
   });
 
@@ -220,7 +229,7 @@ void main() {
         effHistory: _flat(20, 91),
       ),
     );
-    expect(find.text('Time asleep'), findsWidgets);
+    expect(find.text('Time asleep'), findsOneWidget);
     expect(find.textContaining('Typical for you'), findsWidgets);
   });
 
@@ -442,9 +451,12 @@ void main() {
       ),
     );
     expect(find.text('WATCHED'), findsOneWidget);
-    expect(find.text('6h 20m'), findsWidgets);
-    expect(find.text('Not recorded'), findsOneWidget);
-    expect(find.text('1h 46m'), findsOneWidget);
+    expect(find.text('6h 20m'), findsOneWidget);
+    expect(find.textContaining('is not a measurement'), findsOneWidget);
+    final efficiency = t.widget<AsleepAwakeCard>(find.byType(AsleepAwakeCard));
+    expect(efficiency.efficiency, closeTo(360 / 380 * 100, 1e-8));
+    expect(efficiency.awakeSpans, isEmpty);
+
     expect(find.text('RECORDED TIME IN BED'), findsOneWidget);
     expect(
       find.descendant(
@@ -455,43 +467,71 @@ void main() {
     );
   });
 
-  testWidgets('a fully observed night has separate asleep and in-bed totals', (t) async {
+  testWidgets('a fully observed night keeps the original summary totals',
+      (t) async {
     await _pump(t, SleepData(day: '2026-05-20', night: _night()));
     expect(find.text('WATCHED'), findsNothing);
-    expect(find.text('Time asleep'), findsOneWidget);
+    expect(find.text('Total sleep'), findsOneWidget);
     expect(find.text('IN BED'), findsOneWidget);
+    expect(find.text('ASLEEP OF THAT'), findsOneWidget);
   });
 
-  testWidgets('WHOOP-style Sleep opens with its original dial and contributors',
-      (t) async {
-    final original = P.skin;
-    P.skin = Skin.whoop;
-    addTearDown(() => P.skin = original);
-    final noon = DateTime(2026, 5, 20, 12).millisecondsSinceEpoch ~/ 1000;
-    await _pump(
-      t,
-      SleepData(
-        day: '2026-05-20',
-        night: _night(),
-        trends: {'sleep_perf': [(t: noon, v: 77.0)]},
-      ),
-      scale: 3.1,
-      width: 320,
-    );
-    expect(find.text('77%'), findsOneWidget);
-    final dial = find.byType(HeroDial);
-    expect(t.widget<HeroDial>(dial).size, 280);
-    expect(find.ancestor(of: dial, matching: find.byType(Surface)), findsNothing);
-    final factors = find.byType(BandRow).first;
-    final night = find.text("Last Night's Sleep");
-    final details = find.text('Time asleep');
-    expect(t.getTopLeft(factors).dy, greaterThan(t.getBottomLeft(dial).dy));
-    expect(t.getTopLeft(night).dy, greaterThan(t.getBottomLeft(factors).dy));
-    expect(t.getTopLeft(details).dy, greaterThan(t.getBottomLeft(night).dy));
-    expect(find.text('Set the times myself'), findsOneWidget);
-    expect(find.text('Naps'), findsOneWidget);
-    expect(find.text('Through the night'), findsOneWidget);
-  });
+  for (final skin in [Skin.carbon, Skin.whoop]) {
+    testWidgets('${skin.label} Sleep keeps the build 92 layout', (t) async {
+      final original = P.skin;
+      P.skin = skin;
+      addTearDown(() => P.skin = original);
+      final noon = DateTime(2026, 5, 20, 12).millisecondsSinceEpoch ~/ 1000;
+      await _pump(
+        t,
+        SleepData(
+          day: '2026-05-20',
+          night: _night(),
+          trends: {'sleep_perf': [(t: noon, v: 77.0)]},
+        ),
+        scale: 3.1,
+        width: 320,
+      );
+      expect(find.text('77%'), findsOneWidget);
+      final dial = find.byType(HeroDial);
+      expect(t.widget<HeroDial>(dial).size, 280);
+      expect(
+        find.ancestor(of: dial, matching: find.byType(Surface)),
+        findsNothing,
+      );
+      final factors = find.byType(BandRow).first;
+      final night = find.text("Last Night's Sleep");
+      final heartRate = find.byType(OvernightHrCard);
+      final stages = find.byType(StageRangesCard);
+      final week = find.byType(WeekTrendCard);
+      expect(t.getTopLeft(factors).dy, greaterThan(t.getBottomLeft(dial).dy));
+      expect(t.getTopLeft(night).dy, greaterThan(t.getBottomLeft(factors).dy));
+      expect(t.getTopLeft(heartRate).dy, greaterThan(t.getBottomLeft(night).dy));
+      expect(t.getTopLeft(stages).dy, greaterThan(t.getBottomLeft(heartRate).dy));
+      expect(t.getTopLeft(week.first).dy,
+          greaterThan(t.getBottomLeft(stages).dy));
+
+      final details = find.text('The night');
+      final timeline = find.text('Through the night');
+      final correction = find.text('Set the times myself');
+      final naps = find.text('Naps');
+      if (skin == Skin.whoop) {
+        expect(details, findsNothing);
+        expect(timeline, findsNothing);
+        expect(correction, findsNothing);
+        expect(naps, findsNothing);
+      } else {
+        expect(t.getTopLeft(details).dy,
+            greaterThan(t.getBottomLeft(week.last).dy));
+        expect(t.getTopLeft(timeline).dy,
+            greaterThan(t.getBottomLeft(details).dy));
+        expect(t.getTopLeft(correction).dy,
+            greaterThan(t.getBottomLeft(timeline).dy));
+        expect(t.getTopLeft(naps).dy,
+            greaterThan(t.getBottomLeft(correction).dy));
+      }
+    });
+  }
 
   // ── SLP-02 · settling time, forced windows only ───────────────────────────
 

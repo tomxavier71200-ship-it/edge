@@ -27,11 +27,9 @@ import '../../models/metric.dart' show whyFromNote;
 import '../screens/home_screen.dart'
     show ChartPoint, go, repoOf;
 import '../screens/day_steps.dart' show DayStepsDetail;
-import '../screens/day_timeline.dart' show DayTimelineScreen;
 import '../screens/detail_trends.dart';
 import '../screens/home_sections.dart' show kBaselineMin;
 import '../screens/metric_detail.dart' show dayCenter, detailScaffold;
-import '../screens/more_screen.dart' show DoorRow;
 import '../ui2.dart';
 import 'catalogue.dart' show zonesWhy;
 import 'zones.dart' show ZonesDetail;
@@ -297,27 +295,25 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
             },
           ),
         ] else ...[
-          if (d.strain != null) _hero(p, l, d) else _missingScore(l, d),
-          if (!Look.whoop) ...[
+          if (d.strain != null)
+            _hero(d)
+          else if (Look.whoop || d.hasCurve)
+            _missingScore(l, d),
+          if (_rows(c, d, day) case final rows when rows.isNotEmpty) ...[
+            ContributorsCard(
+              rows: rows,
+              footer: rows.any((row) => row.average != null)
+                  ? (isToday
+                      ? 'Today vs. last 30 days'
+                      : 'Compared with the prior 30 days')
+                  : null,
+            ),
             const SizedBox(height: S.x3),
-            _workouts(c, dayId),
-            const SizedBox(height: S.x3),
-            ..._trace(p, l, d),
           ],
-          if (_rows(c, d, day) case final rows when rows.isNotEmpty)
-            _recordedEffort(rows, isToday: isToday),
           ?_targetCard(p, d),
-          ..._weekly(c, p, d, isToday: isToday),
-          if (Look.whoop) ...[
-            if (d.strain != null && d.coveragePct != null) ...[
-              const SizedBox(height: S.x3),
-              _coverage(p, l, d.coveragePct!),
-            ],
-            const SizedBox(height: S.x3),
-            _workouts(c, dayId),
-            const SizedBox(height: S.x3),
+          ..._weekly(c, p, d),
+          if (!Look.whoop) ...[
             ..._trace(p, l, d),
-          ] else ...[
             ..._zones(p, l, d),
             Section(l?.dayStrainInputsSection ?? 'What this is made of',
                 _inputs(p, l, d)),
@@ -336,91 +332,26 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
     );
   }
 
-  Widget _workouts(BuildContext c, String dayId) => DoorRow(
-        LucideIcons.list,
-        C.strain,
-        'Workouts and day timeline',
-        'See individual activities on this date.',
-        onTap: () => go(c, DayTimelineScreen(day: dayId)),
-      );
-
-  Widget _recordedEffort(List<Contributor> rows, {required bool isToday}) {
-    final card = ContributorsCard(
-      rows: rows,
-      footer: rows.any((row) => row.average != null)
-          ? (Look.whoop && isToday
-              ? 'Today vs. last 30 days'
-              : 'Compared with the prior 30 days')
-          : null,
-    );
-    if (Look.whoop) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: S.x3),
-        child: card,
-      );
-    }
-    return Section('Recorded effort', card);
-  }
-
   // ── the gauge: the day's number against its own ceiling and today's target ─
-  Widget _hero(P p, AppLocalizations? l, DayStrainData d) {
+  Widget _hero(DayStrainData d) {
     final s = d.strain!;
     final tg = d.target;
-    final coverage = d.coveragePct;
-    final dial = RingHero(
-      tag: RingHero.of('strain'),
-      child: HeroDial(
-        value: s / 21,
-        color: C.strain,
-        number: (t) => (s * t).toStringAsFixed(1),
-        label: Look.whoop ? 'Strain' : 'All-day effort',
-        band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
-        size: Look.whoop ? 280 : 202,
+    return Padding(
+      padding: const EdgeInsets.only(top: S.x4, bottom: S.x5),
+      child: Center(
+        child: RingHero(
+          tag: RingHero.of('strain'),
+          child: HeroDial(
+            value: s / 21,
+            color: C.strain,
+            number: (t) => (s * t).toStringAsFixed(1),
+            label: 'Strain',
+            band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
+          ),
+        ),
       ),
     );
-    if (Look.whoop) {
-      return Padding(
-        padding: const EdgeInsets.only(top: S.x4, bottom: S.x5),
-        child: Center(child: dial),
-      );
-    }
-    return Surface(
-      color: Color.alphaBlend(p.on(C.strain).withValues(alpha: .08), p.card),
-      child: Column(children: [
-        dial,
-        Text(
-          '0–21 scale',
-          textAlign: TextAlign.center,
-          style: F.cap.copyWith(color: p.ink2),
-        ),
-        if (coverage != null) ...[
-          const SizedBox(height: S.x3),
-          Divider(height: 1, color: p.line),
-          const SizedBox(height: S.x3),
-          _coverage(p, l, coverage),
-        ],
-      ]),
-    );
   }
-
-  Widget _coverage(P p, AppLocalizations? l, int coverage) => Column(
-        children: [
-          Text(
-            l?.dayStrainLowCoverageTitle(coverage) ??
-                'The band saw $coverage% of this day',
-            textAlign: TextAlign.center,
-            style: F.label.copyWith(color: p.ink),
-          ),
-          if (coverage < _lowCoveragePct) ...[
-            const SizedBox(height: S.x1),
-            Text(
-              'This score reflects recorded time. Gaps can hide effort.',
-              textAlign: TextAlign.center,
-              style: F.cap.copyWith(color: p.ink2),
-            ),
-          ],
-        ],
-      );
 
   /// The recorded day's values against the person's own 30 days before it.
   /// A day without a zone split has no zone rows rather than zeros.
@@ -502,7 +433,7 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
                 'the rest of the day.'
             : 'You are in today\'s target range of $lo–$hi.';
     return Padding(
-      padding: EdgeInsets.only(top: Look.whoop ? 0 : S.x3, bottom: S.x3),
+      padding: const EdgeInsets.only(bottom: S.x3),
       child: Surface(
         child: Text(line, style: F.head.copyWith(color: p.ink)),
       ),
@@ -512,8 +443,7 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
   /// WHOOP's weekly strain charts: strain, zones 1–3 and 4–5 stacked by
   /// zone, steps, calories and strength time. A day with no value draws
   /// nothing.
-  List<Widget> _weekly(BuildContext c, P p, DayStrainData d,
-      {required bool isToday}) {
+  List<Widget> _weekly(BuildContext c, P p, DayStrainData d) {
     final days = lastWeekDays();
     List<double?> zone(int i) => [
           for (final dd in days) () {
@@ -580,18 +510,17 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
     return [
       Padding(
         padding: const EdgeInsets.only(top: S.x6, bottom: S.x3),
-        child: Text(isToday ? 'Weekly Trends' : 'Recent weekly trends',
-            style: F.t2.copyWith(color: p.ink)),
+        child: Text('Weekly Trends', style: F.t2.copyWith(color: p.ink)),
       ),
       ...cards,
     ];
   }
 
-  Widget _missingScore(AppLocalizations? l, DayStrainData d) {
+  Widget _missingScore(AppLocalizations? l, DayStrainData d, {String? title}) {
     final why = whyFromNote(d.note, unit: 'days');
     final saw = (d.wornMin ?? 0) > 0 || (d.coveragePct ?? 0) > 0;
     return StatusCard(
-      'Strain unavailable',
+      title ?? 'Strain unavailable',
       why ?? (l?.dayStrainNoReasonBody ??
           'Nothing recorded says why this day produced no strain.'),
       fix: saw ? '' : (l?.dayStrainWearBandFix ?? 'Wear the band through the day'),
@@ -603,7 +532,12 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
   List<Widget> _trace(P p, AppLocalizations? l, DayStrainData d) {
     if (!d.hasCurve) {
       final s = d.strain;
-      if (s == null) return const [];
+      if (s == null) {
+        return [
+          _missingScore(l, d,
+              title: l?.dayStrainNoTraceTitle ?? 'No strain trace for this day'),
+        ];
+      }
       return [
         StatusCard(
           l?.dayStrainNoMinuteTraceTitle ?? 'No minute-by-minute trace for this day',
@@ -634,9 +568,12 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
                   axis: axis, t: animate(context, 1)),
             ),
           ),
-          if (d.peakHr != null || d.wornMin != null) ...[
+          if (d.strain != null || d.peakHr != null || d.wornMin != null) ...[
             const SizedBox(height: S.x4),
             InlineMetrics([
+              if (d.strain != null)
+                (l?.dayStrainTitle ?? 'Day strain', d.strain!.toStringAsFixed(1),
+                    C.strain),
               if (d.peakHr != null)
                 (l?.dayStrainPeakHr ?? 'Peak HR', '${d.peakHr} bpm', C.red),
               if (d.wornMin != null)
@@ -645,6 +582,17 @@ class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
           ],
         ]),
       ),
+      if (d.coveragePct case final coverage? when coverage < _lowCoveragePct)
+        Padding(
+          padding: const EdgeInsets.only(top: S.x4),
+          child: StatusCard(
+            l?.dayStrainLowCoverageTitle(coverage) ??
+                'The band saw $coverage% of this day',
+            l?.dayStrainLowCoverageBody ??
+                'This score reflects recorded time. Gaps can hide effort.',
+            icon: LucideIcons.watch,
+          ),
+        ),
     ];
   }
 

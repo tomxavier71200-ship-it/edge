@@ -2,14 +2,15 @@
 
 Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
-## Restored build 92 layout in the WHOOP skin
+## Restored build 92 Sleep and Strain layouts
 
-Sleep again starts with the free-standing performance dial, followed by its
-contributors, overnight readings, and weekly view. Strain again starts with
-its free-standing blue dial, contributors, target, and weekly view. Timing
-corrections, workout navigation, and recording details remain available below.
-The focused run passed 208 tests. Thirty-two existing golden cases were skipped
-because their images are unavailable. This restoration is a follow-up to 93.
+Both skins use the earlier free-standing dials and their original section
+order. The standard skin retains its original sleep correction controls,
+naps, and strain recording details. The WHOOP skin ends at the weekly view.
+Algorithm 133, historical date handling, analysis refresh, and Cloud fixes
+from build 93 still apply.
+The focused suite passed 209 tests. It skipped 32 existing golden cases whose
+image fixtures are unavailable.
 
 ## iPhone score layout and interaction quality
 
