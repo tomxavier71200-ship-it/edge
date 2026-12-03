@@ -245,6 +245,49 @@ void main() {
     expect(await LocalDb.cloudDataMark(), isNot(analyzed));
   });
 
+  test('a journal entry or wrist count correction makes Cloud due', () async {
+    const day = '2026-08-04';
+    final at = DateTime.parse('${day}T12:00');
+    final before = await LocalDb.cloudDataMark();
+    await LocalDb.putJournal(day, '[]', 'Journal edit');
+    final journaled = await LocalDb.cloudDataMark();
+    expect(journaled, isNot(before));
+
+    final eventTs = at.millisecondsSinceEpoch ~/ 1000;
+    expect(await LocalDb.recordCigarette(eventTs), isTrue);
+    final recorded = await LocalDb.cloudDataMark();
+    expect(recorded, isNot(journaled));
+    expect(await LocalDb.recordCigarette(eventTs), isFalse);
+    expect(await LocalDb.cloudDataMark(), recorded);
+
+    await LocalDb.adjustCigaretteCount(day, -1);
+    expect(await LocalDb.cloudDataMark(), isNot(recorded));
+  });
+
+  test('manual sleep and lab corrections advance the cloud change mark', () async {
+    const day = '2026-08-05';
+    final before = await LocalDb.cloudDataMark();
+    await LocalDb.putSleepOverride(
+      dayId: day,
+      onsetTs: 1000,
+      offsetTs: 2000,
+      source: 'manual',
+    );
+    final edited = await LocalDb.cloudDataMark();
+    expect(edited, isNot(before));
+    await LocalDb.deleteSleepOverride(day);
+    final reverted = await LocalDb.cloudDataMark();
+    expect(reverted, isNot(edited));
+
+    await LocalDb.putLabResult(
+      marker: 'test-marker', takenOn: day, value: 10, unit: 'mg/dL',
+    );
+    final logged = await LocalDb.cloudDataMark();
+    expect(logged, isNot(reverted));
+    await LocalDb.deleteLabResult('test-marker', day);
+    expect(await LocalDb.cloudDataMark(), isNot(logged));
+  });
+
   test('an older backup cannot replace a user-corrected workout window', () async {
     final row = <String, Object?>{
       'id': 'corrected-workout',

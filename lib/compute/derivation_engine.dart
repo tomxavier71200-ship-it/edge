@@ -60,7 +60,7 @@ import 'derive_prepare.dart';
 import 'onehz_pipeline.dart';
 import 'step_cadence.dart';
 import 'profile.dart';
-import 'bout_trim.dart' show trimGaitEdges;
+import 'bout_trim.dart' show kTrimMinMinutes, trimGaitEdges;
 import 'cycling_review.dart';
 import 'quiet_level.dart' show personalQuietHrr;
 import 'substrate.dart';
@@ -1931,7 +1931,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // and from the non-overlapping nightly RMSSD fallback when stages are available.
 // 130 -> 131: recover an earlier overnight onset supported by wrist angle,
 // measured HR and step evidence when the main detector misses the first block.
-const int kAlgoVersion = 131;
+// 131 -> 132: keep workout pulse evidence independent of the step counter and
+// enforce the workout trim minimum after clipping to precise bout endpoints.
+const int kAlgoVersion = 132;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -8772,12 +8774,12 @@ class DerivationEngine {
         prevAz = s.az[i];
         prevAccelTs = t;
       }
-      final c = s.stepCounterAt(i);
-      if (c == null) continue;
       if (s.hr[i] > 0) {
         hrSum[m] += s.hr[i];
         hrCount[m]++;
       }
+      final c = s.stepCounterAt(i);
+      if (c == null) continue;
       if (m == prevMinute && prevCounter != null && prevTs != null) {
         final delta = boundedStepCounterDelta(
           previous: prevCounter,
@@ -8840,6 +8842,7 @@ class DerivationEngine {
     if (cut == null) return b;
     final start = math.max(b.startSec, cutOrigin + cut.first * 60);
     final end = math.min(b.endSec, cutOrigin + cut.end * 60);
+    if (end - start < kTrimMinMinutes * 60) return b;
     var sum = 0, n = 0, peak = 0;
     for (var i = 0; i < s.length; i++) {
       final t = s.tsSec[i];
@@ -8887,12 +8890,12 @@ class DerivationEngine {
         motionSum[m] += math.sqrt(dx * dx + dy * dy + dz * dz);
         motionCount[m]++;
       }
-      final c = s.stepCounterAt(i);
-      if (c == null) continue;
       if (s.hr[i] > 0) {
         hrSum[m] += s.hr[i];
         hrCount[m]++;
       }
+      final c = s.stepCounterAt(i);
+      if (c == null) continue;
       if (m == prevMinute && prevCounter != null && prevTs != null) {
         final delta = boundedStepCounterDelta(
           previous: prevCounter,

@@ -649,15 +649,15 @@ class CloudSync extends ChangeNotifier {
         '${sent.prepareStepsMs.entries.map((entry) => '${entry.key}=${entry.value}').join(' ')}',
       ),
     );
+    Prefs.setInt(kCloudLastUpKey, DateTime.now().millisecondsSinceEpoch);
+    if (gen == _dirtyGen) Prefs.setBool(kCloudDirtyKey, false);
+    Prefs.setString(kCloudUpMarkKey, mark);
+    rememberCloudCopy(sent);
     try {
       await _uploadLog(api, folder, pass);
     } catch (e) {
       debugPrint('[cloud] log upload skipped: $e');
     }
-    Prefs.setInt(kCloudLastUpKey, DateTime.now().millisecondsSinceEpoch);
-    if (gen == _dirtyGen) Prefs.setBool(kCloudDirtyKey, false);
-    Prefs.setString(kCloudUpMarkKey, mark);
-    rememberCloudCopy(sent);
     return CloudOutcome(
       true,
       sent.mode == 'delta'
@@ -681,17 +681,12 @@ class CloudSync extends ChangeNotifier {
     final plain = File('${tmp.path}/koop-log-$stamp.gz');
     final enc = File('${tmp.path}/koop-log-$stamp.kbak');
     try {
-      final parts = <List<int>>[];
-      for (final f in [File('$path.1'), File(path)]) {
-        if (await f.exists()) parts.add(await f.readAsBytes());
-      }
-      final all = parts.expand((b) => b).toList();
-      if (all.isEmpty) return;
-      final tail = all.length > kCloudLogBytes
-          ? all.sublist(all.length - kCloudLogBytes)
-          : all;
-      await plain.writeAsBytes(gzip.encode(tail));
-      await Isolate.run(() => encryptBackupFile(plain, enc, pass));
+      final tail = await FileLog.readTail(path, kCloudLogBytes);
+      if (tail.isEmpty) return;
+      await Isolate.run(() async {
+        await plain.writeAsBytes(gzip.encode(tail));
+        await encryptBackupFile(plain, enc, pass);
+      });
       final existing = await api.find(kDriveLogName, parent: folder);
       await api.upload(enc, folder, existingId: existing?.id, name: kDriveLogName);
     } finally {

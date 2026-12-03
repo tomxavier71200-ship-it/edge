@@ -207,6 +207,40 @@ void main() {
     });
   });
 
+  test('a band offload starting after the derive claim parks the heavy job',
+      () async {
+    var startedOffload = false;
+    var parked = false;
+    var runs = 0;
+    late final DeriveScheduler scheduler;
+    scheduler = DeriveScheduler(
+      run: ({required DeriveJobKind kind}) async => runs++,
+      log: (_) {},
+      onChanged: () {
+        if (scheduler.running && !startedOffload) {
+          startedOffload = true;
+          scheduler.setOffloadActive(true);
+        }
+        if (startedOffload && !scheduler.running && scheduler.pendingHeavy) {
+          parked = true;
+        }
+      },
+      heavySettle: const Duration(milliseconds: 10),
+    );
+    addTearDown(scheduler.dispose);
+
+    scheduler.requestHeavy();
+    await _until(() => parked || runs > 0);
+    expect(startedOffload, isTrue);
+    expect(runs, 0, reason: 'compute must wait for the band transfer');
+    expect(parked, isTrue, reason: 'the claimed heavy job must stay queued');
+
+    scheduler.setOffloadActive(false);
+    await _until(() => runs == 1 && !scheduler.running);
+    expect(runs, 1);
+    expect(scheduler.pendingHeavy, isFalse);
+  });
+
   group('requeueComputeJob (the post-claim gate race)', () {
     // `_drain()` clears the gate, then awaits takeNextComputeJob(). A workout
     // starting inside that window leaves a job already marked `running` that

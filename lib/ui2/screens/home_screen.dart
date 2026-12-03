@@ -54,6 +54,7 @@ import '../../theme/theme_switcher.dart' show themedRoute;
 import '../activity/day_strain.dart' show DayStrainDetail;
 import '../profile/alarm.dart' show AlarmScreen;
 import '../profile/customize.dart' show CustomizeScreen;
+import '../profile/data.dart' show DataScreen;
 import 'calm_breathing.dart';
 import 'health_screen.dart' show HealthMonitorRoute;
 import 'stress_monitor.dart' show StressMonitorScreen;
@@ -2385,7 +2386,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
   Widget? _phaseStatusCard(BuildContext c, AppLocalizations? l) {
     final syncing = syncingNowOf(c);
     final deriving = derivingOf(c);
-    final (paired, connected, interrupted) = context.select<
+    final (paired, connected, interrupted) = c.select<
         AppState?, (bool, bool, bool)>(
       (app) => (app?.isPaired ?? false, app?.isConnected ?? false,
           app?.bandSyncInterrupted ?? false),
@@ -2427,7 +2428,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
       );
     }
     if (deriving) {
-      final finishingHistory = context.select<AppState?, bool>(
+      final finishingHistory = c.select<AppState?, bool>(
           (app) => app?.finishingHistory ?? false);
       if (finishingHistory) {
         return StatusCard(
@@ -2517,6 +2518,35 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
     );
   }
 
+  Widget _cloudStatus() => ListenableBuilder(
+    listenable: CloudSync.instance,
+    builder: (c, _) {
+      final cloud = CloudSync.instance;
+      if (!cloud.on) return const SizedBox.shrink();
+      final at = cloud.role == CloudRole.send ? cloud.lastUp : cloud.remoteSeen;
+      final state = cloud.busy
+          ? 'Syncing…'
+          : cloud.lastError != null
+          ? 'Sync needs attention'
+          : cloudAgo(at);
+      final color = P.of(c).ink3;
+      return Pressable(
+        onTap: () => go(c, const DataScreen()),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Koop Cloud · $state',
+                style: F.cap.copyWith(color: color),
+              ),
+            ),
+            Icon(LucideIcons.chevronRight, size: 15, color: color),
+          ],
+        ),
+      );
+    },
+  );
+
   /// A 40 pt round button in the top bar.
   Widget _circle(
     BuildContext c,
@@ -2561,6 +2591,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
               alignment: Alignment.centerLeft,
               child: syncedThroughLine(c, null, l),
             ),
+            _cloudStatus(),
             // The battery reading lives on AppState.device, independent of
             // HomeData — a load failure or first run must not hide it too.
             if (batteryLine(c) case final battery?) ...[
@@ -2808,27 +2839,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
             ),
           ),
 
-          if (isToday)
-            ListenableBuilder(
-              listenable: CloudSync.instance,
-              builder: (c, _) {
-                final cloud = CloudSync.instance;
-                if (!cloud.on) return const SizedBox.shrink();
-                final at = cloud.role == CloudRole.send
-                    ? cloud.lastUp
-                    : cloud.remoteSeen;
-                final state = cloud.busy
-                    ? 'Syncing…'
-                    : cloud.lastError != null
-                        ? 'Sync needs attention'
-                        : cloudAgo(at);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: S.x2),
-                  child: Text('Koop Cloud · $state',
-                      style: F.cap.copyWith(color: P.of(c).ink3)),
-                );
-              },
-            ),
+          if (isToday) _cloudStatus(),
           if (bare) ...[
             // A live workout holds derivation, so a bare day with a session open
             // is the hold at work, not a sync problem — see [workoutHoldCard].

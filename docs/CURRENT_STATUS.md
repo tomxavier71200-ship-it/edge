@@ -1,6 +1,61 @@
 # Koop development status
 
-Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
+Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
+
+## Local follow-up toward 8/10
+
+The derive scheduler now rechecks band transfer, workout and iOS background
+state immediately before starting an acquired job. A transfer that began
+during the queue-status read previously let analysis start concurrently. The
+regression exercises the durable queue, and the job runs once capture clears.
+
+Algorithm 132 uses measured pulse even when the workout's step counter is
+missing. After trimming walking, it checks the exact elapsed duration against
+the ten-minute minimum. The existing upgrade rederives retained inputs and
+preserves manual workout corrections. An open Recovery screen refreshes when
+saved analysis changes and discards older reads that finish out of order.
+
+Read-only USB inventory confirmed iPhone build 92. Its Dec 3 private report
+contained three scored nights and three detected rides. The latest Cloud delta
+took about 62 seconds across snapshot, preparation and upload. The private
+replay verified the file hashes and reproduced the latest stored sleep window
+and the 14-minute ride's existing trim result with the new local code. Those
+checks establish consistency with saved results. The iPhone timing trials and
+reference-labeled nights and workouts in the grading table remain pending.
+
+## Local daily reliability pass
+
+Koop Cloud now detects journal, lab, and manual sleep changes even without
+new band data. The revision is committed with each change, including deletions.
+The first eligible sync after the update can send a full encrypted checkpoint.
+Successful backup state is recorded before the optional log transfer. Cloud log
+preparation reads at most 512 KiB and compresses and encrypts off the UI isolate.
+
+Home shows Cloud status before the first band sync and opens backup and sync
+controls from the status row. The first-run band status now observes state from
+the correct build context. This first pass was tested with algorithm 131.
+153 focused Flutter tests passed, including a retained two-night replay with
+manual edit preservation. The 22 dashboard and web Cloud tests, scoped analysis,
+and the Android debug build passed. iPhone timing, reconnection, and the full
+phone-to-web flow still need device verification for this update.
+
+## Daily-use grading standard
+
+Grades describe the evidence for daily use. 1–3 means essential flows fail,
+4–5 means they need frequent correction, 6–7 means they work in normal use
+with remaining gaps or limited device evidence, 8 means the checks below pass
+on the primary iPhone, and 9–10 requires sustained results across releases.
+
+| Area | Target for 8/10 |
+| --- | --- |
+| Sync and speed | Fresh results appear in Home within two minutes on at least 9 of 10 daily syncs. Verify interrupted transfer, restart, retry, and encrypted restore. Measure backfills separately. |
+| Sleep and recovery | On 13 of 14 usable, reference-labeled nights, both boundaries are within 20 minutes. Include late or interrupted nights. Explain absent scores and preserve manual edits during reanalysis. |
+| Workouts and strain | Detect at least 9 of 10 labeled workouts with the right sport, including easy rides. Median start and end errors are each at most three minutes. Track false positives on the same recorded days and verify walking is excluded from rides. |
+| Results consistency | Home, detail and dashboard agree on the same date, units and rounding. Missing inputs remain visible as gaps. |
+| iPhone usability | Test Home, history, activity correction, and sync retry on the primary iPhone with regular and large text. Confirm VoiceOver labels, reduced motion, and responsive scrolling. |
+
+Keep sleep-stage accuracy separate. Stage ratings require independently labeled
+stage data. Sleep diaries can check timing, and a WHOOP export can show agreement.
 
 ## Local Health screen improvements
 

@@ -9,10 +9,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:openstrap_edge/cloud/cloud_sync.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/theme/theme_controller.dart';
+import 'package:openstrap_edge/ui2/profile/data.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 
@@ -70,6 +75,33 @@ Future<void> _settle(WidgetTester t, {int n = 80}) async {
 }
 
 void main() {
+  testWidgets('Cloud status and its controls are available before band sync', (t) async {
+    SharedPreferences.setMockInitialValues({kCloudOnKey: true});
+    await Prefs.ensureLoaded();
+    addTearDown(() => Prefs.setBool(kCloudOnKey, false));
+    final app = AppState.forTesting();
+    addTearDown(app.dispose);
+    await t.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider(
+          create: (_) => ThemeController.seed(AppThemeChoice.light, Brightness.light),
+        ),
+      ],
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const Scaffold(body: HomeScreen(hour: 9)),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final status = find.text('Koop Cloud · Not synced yet');
+    expect(status, findsOneWidget);
+    await t.tap(status);
+    await t.pumpAndSettle();
+    expect(find.byType(DataScreen), findsOneWidget);
+  });
+
   testWidgets('a past day keeps its workout section even without analysis', (t) async {
     final app = AppState.forTesting();
     addTearDown(app.dispose);

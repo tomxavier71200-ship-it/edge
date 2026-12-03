@@ -37,6 +37,46 @@ Substrate _recording({
   );
 }
 
+Substrate _cyclingBetweenWalks({
+  required int start,
+  required int end,
+  required int rideStart,
+  required int rideEnd,
+  bool separatePulseAndSteps = false,
+}) {
+  final ts = <int>[], hr = <int>[], steps = <int>[];
+  final motion = <double>[];
+  var counter = 0;
+  for (var t = start; t < end; t++) {
+    final cycling = t >= rideStart && t < rideEnd;
+    if (!cycling) counter++;
+    // A missing counter for one minute also prevents the all-cadence fallback.
+    final missingCadence =
+        cycling && t >= rideStart + 5 * 60 && t < rideStart + 6 * 60;
+    final stepPresent =
+        !separatePulseAndSteps || !cycling || (!missingCadence && t % 60 < 2);
+    ts.add(t);
+    steps.add(stepPresent ? counter : -1);
+    hr.add(cycling ? (separatePulseAndSteps && stepPresent ? 0 : 145) : 102);
+    motion.add(cycling || t.isEven ? 0 : .4);
+  }
+  final n = ts.length;
+  return Substrate(
+    tsSec: ts,
+    hr: hr,
+    rrTsMs: const [],
+    rrMs: const [],
+    ax: motion,
+    ay: List.filled(n, 0),
+    az: List.filled(n, 1),
+    spo2Red: List.filled(n, 0),
+    spo2Ir: List.filled(n, 0),
+    skinTemp: List.filled(n, 0),
+    skinContact: List.filled(n, 0),
+    stepCount: steps,
+  );
+}
+
 void main() {
   const bout = ana.DetectedWorkout(
     startSec: _start,
@@ -73,6 +113,60 @@ void main() {
     );
     expect(trimmed.startSec, bout.startSec);
     expect(trimmed.endSec, bout.endSec);
+  });
+
+  test('valid pulse counts in cycling minutes with incomplete step data', () {
+    const start = _start - _start % 60;
+    const end = start + 20 * 60;
+    const rideStart = start + 4 * 60;
+    const rideEnd = end - 4 * 60;
+    final trimmed = DerivationEngine.trimWorkoutGaitEdges(
+      _cyclingBetweenWalks(
+        start: start,
+        end: end,
+        rideStart: rideStart,
+        rideEnd: rideEnd,
+        separatePulseAndSteps: true,
+      ),
+      const ana.DetectedWorkout(
+        startSec: start,
+        endSec: end,
+        avgBpm: 128,
+        peakBpm: 145,
+        durationMin: 20,
+      ),
+      restingBpm: 57,
+      maxBpm: 190,
+    );
+    expect(trimmed.startSec, rideStart);
+    expect(trimmed.endSec, rideEnd);
+    expect(trimmed.avgBpm, 145);
+  });
+
+  test('a partial minute cannot stand in for the ten-minute trim minimum', () {
+    const base = _start - _start % 60;
+    const start = base + 31;
+    const rideEnd = base + 10 * 60;
+    const end = base + 15 * 60;
+    final trimmed = DerivationEngine.trimWorkoutGaitEdges(
+      _cyclingBetweenWalks(
+        start: start,
+        end: end,
+        rideStart: start,
+        rideEnd: rideEnd,
+      ),
+      const ana.DetectedWorkout(
+        startSec: start,
+        endSec: end,
+        avgBpm: 130,
+        peakBpm: 145,
+        durationMin: 14,
+      ),
+      restingBpm: 57,
+      maxBpm: 190,
+    );
+    expect(trimmed.startSec, start);
+    expect(trimmed.endSec, end);
   });
 
   test(

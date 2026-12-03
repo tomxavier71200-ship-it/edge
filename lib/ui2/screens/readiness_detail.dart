@@ -284,7 +284,7 @@ class ReadinessDetail extends StatefulWidget {
   State<ReadinessDetail> createState() => _ReadinessDetailState();
 }
 
-class _ReadinessDetailState extends State<ReadinessDetail> {
+class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
   ReadinessData? _d;
   bool _loading = true;
 
@@ -299,17 +299,26 @@ class _ReadinessDetailState extends State<ReadinessDetail> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  bool get revisionReloads => widget.data == null;
+
+  @override
+  void reload() => _load();
+
   Future<void> _load() async {
+    final token = beginRead(#readiness);
     final repo = repoOf(context);
     if (repo == null) {
-      if (mounted) setState(() => _loading = false);
+      if (stillNewest(#readiness, token)) setState(() => _loading = false);
       return;
     }
     try {
       final d = await ReadinessData.load(repo);
-      if (mounted) setState(() => (_d = d, _loading = false));
+      if (stillNewest(#readiness, token)) {
+        setState(() => (_d = d, _loading = false));
+      }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (stillNewest(#readiness, token)) setState(() => _loading = false);
     }
   }
 
