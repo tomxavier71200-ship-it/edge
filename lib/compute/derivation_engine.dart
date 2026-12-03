@@ -65,7 +65,7 @@ import 'cycling_review.dart';
 import 'quiet_level.dart' show personalQuietHrr;
 import 'substrate.dart';
 import 'whoop_calibration.dart'
-    show whoopDayStrain, whoopStrainCurve, whoopStrainLoad;
+    show strainRecordedMinutes, whoopDayStrain, whoopStrainCurve, whoopStrainLoad;
 import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 
 /// Analytics/bundle version — bump to force a recompute of non-finalized days.
@@ -1933,7 +1933,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // measured HR and step evidence when the main detector misses the first block.
 // 131 -> 132: keep workout pulse evidence independent of the step counter and
 // enforce the workout trim minimum after clipping to precise bout endpoints.
-const int kAlgoVersion = 132;
+// 132 -> 133: Exclude explicitly missing epochs from sleep regularity and
+// give day strain its recorded time instead of credit for gaps in coverage.
+const int kAlgoVersion = 133;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -4938,9 +4940,10 @@ class DerivationEngine {
         scMap['cycle_strain'] = cycleStrain(
           tstMin: scMap['tst_min'] as num?,
           load: scMap['strain_load'] as num?,
-          wornMin: scMap['worn_min'] as num?,
+          wornMin: scMap['strain_recorded_min'] as num?,
           prevLoad: await LocalDb.metricValueOn(prev, 'strain_load'),
-          prevWornMin: await LocalDb.metricValueOn(prev, 'worn_min'),
+          prevWornMin: await LocalDb.metricValueOn(prev, 'strain_recorded_min') ??
+              await LocalDb.metricValueOn(prev, 'worn_min'),
         );
       }
 
@@ -5151,6 +5154,7 @@ class DerivationEngine {
         // The zone load under the strain, and the strain of the cycle still
         // running on a day with no night of its own (see `cycle_strain`).
         'strain_load': sc('strain_load'),
+        'strain_recorded_min': sc('strain_recorded_min'),
         'cycle_strain': sc('cycle_strain'),
         // `strain_effort`, `spo2` and `odi_per_hour` used to be listed here.
         // Nothing in the tree ever produced them (12 rows, 0 values per key on
@@ -6602,6 +6606,7 @@ class DerivationEngine {
     final strain = (wake['strain'] as num?)?.toDouble();
     scMap?['strain'] = strain;
     scMap?['strain_load'] = (wake['strain_load'] as num?)?.toDouble();
+    scMap?['strain_recorded_min'] = (wake['strain_recorded_min'] as num?)?.toDouble();
     final calories = (wake['calories'] as num?)?.toDouble();
     if (calories != null) scMap?['calories'] = calories;
     final steps = (wake['steps'] as num?)?.toDouble();
@@ -7107,6 +7112,7 @@ class DerivationEngine {
     // The zone load under [strain], kept so a day with no night of its own
     // can be scored together with the day before it (`cycle_strain`).
     double? strainLoad;
+    double? strainRecordedMin;
     // Why each absent activity figure is absent, in the order the gates below
     // apply. Absence is never a bare nothing here: the day carries its own
     // reason PER FIGURE so every caller can say what is missing instead of
@@ -7203,19 +7209,20 @@ class DerivationEngine {
           // envelope are one number. Gated on Koop's scorer the same way.
           final load = whoopStrainLoad(strainHr, rhrForTrimp, hrMax,
               sampleDurationMin: 1 / 60);
-          final worn = (wear['worn_min'] as num?)?.toDouble();
           if (score.present) {
-            strain = load == null || worn == null
-                ? score.value
-                : whoopDayStrain(load: load, wornMin: worn);
-            if (load != null && worn != null) {
+            if (load == null) {
+              strain = score.value;
+            } else {
+              final recordedMin = strainRecordedMinutes(daySub.tsSec);
+              strain = whoopDayStrain(load: load, wornMin: recordedMin);
               strainLoad = load;
+              strainRecordedMin = recordedMin;
               strainCurve = whoopStrainCurve(
                   [for (final i in strainSeconds) daySub.tsSec[i]],
                   strainHr,
                   rhrForTrimp,
                   hrMax,
-                  worn, sampleDurationMin: 1 / 60);
+                  recordedMin, sampleDurationMin: 1 / 60);
             }
           }
         }
@@ -7306,6 +7313,7 @@ class DerivationEngine {
       'strain': strain,
       'strain_curve': strainCurve,
       'strain_load': strainLoad,
+      'strain_recorded_min': strainRecordedMin,
       // Machine-readable reason `strain` is null (see `strainAbsent`). Null
       // when a strain WAS produced.
       'strain_absent': strain == null ? strainAbsent : null,

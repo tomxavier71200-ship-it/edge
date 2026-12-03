@@ -2,6 +2,33 @@
 
 Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Sleep and Strain calculation and iPhone interface
+
+Algorithm 133 excludes unobserved segments from sleep regularity even when
+the band was marked worn. Kept sleep stages and awake epochs still contribute.
+Regularity can refresh from stored stages. Day strain now calculates its
+recorded-time component from observed seconds, in both the early and stored
+score. Across-day strain uses the same component and can still read older
+stored values. Both changes use the existing upgrade and reanalysis paths.
+
+### Interface requirements
+
+- Sleep leads with time asleep, the clock window, and time in bed. Highlight
+  missing recording time and show stage shares of recorded time. Keep sleep
+  corrections and naps accessible in both layouts.
+- Strain shows the date, recorded effort, and any coverage limitation before
+  supporting metrics. Keep the strain trace and the same day's workout
+  timeline accessible in both layouts.
+- Keep Home and detail on the same recorded day. On historical navigation,
+  show fresh readings, a loading state, or an actionable read error. The date
+  selector labels the newest saved past date accurately.
+- Preserve readable labels and touch targets at narrow widths and large text.
+  Validate the new build on the primary iPhone before grading device results.
+
+249 focused Flutter tests passed, including reanalysis of two retained nights
+and coverage tests for sparse strain, historical dates and large type. The
+suite skipped 32 existing golden cases whose image fixtures are unavailable.
+
 ## Local upload resilience and historical Recovery fixes
 
 During a Cloud upload, a dropped connection or Drive server error now triggers

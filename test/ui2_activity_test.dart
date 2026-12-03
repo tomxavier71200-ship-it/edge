@@ -140,10 +140,12 @@ Future<void> _loadType() async {
 /// day's wear, which is all that screen reads.
 class _StrainRepo extends LocalRepository {
   final List<Map<String, Object?>> curve;
-  _StrainRepo(this.curve);
+  final String? storedDate;
+  _StrainRepo(this.curve, {this.storedDate});
 
   @override
   Future<Map<String, dynamic>> getDayStrain(String date) async => {
+        if (storedDate != null) 'date': storedDate,
         'curve': curve,
         'strain': 12.4,
         'zones': const {},
@@ -687,9 +689,17 @@ void main() {
       expect(d.coveragePct, 42);
     });
 
-    test('no curve is no day and no chart', () async {
+    test('no curve means no chart', () async {
       final d = await DayStrainData.load(_StrainRepo(const []));
-      expect(d.day, isNull);
+      expect(d.hasCurve, isFalse);
+    });
+
+    test('a scalar-only score retains its recorded date and wear', () async {
+      final d = await DayStrainData.load(
+        _StrainRepo(const [], storedDate: '2026-05-20'),
+      );
+      expect(d.day, day);
+      expect(d.coveragePct, 42);
       expect(d.hasCurve, isFalse);
     });
   });
@@ -779,6 +789,50 @@ void main() {
       expect(find.text('—'), findsNothing);
       expect(find.byType(StatusCard), findsWidgets,
           reason: 'a day with no trace has to say why, not draw a flat line');
+    });
+
+    testWidgets('historical Strain shows the date, coverage and matching steps',
+        (tester) async {
+      tester.view.physicalSize = const Size(320 * 3, 2400 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final skin = P.skin;
+      P.skin = Skin.whoop;
+      addTearDown(() => P.skin = skin);
+
+      const historical = '2026-05-20';
+      final steps = [
+        (t: DateTime(2026, 5, 20, 12).millisecondsSinceEpoch ~/ 1000, v: 1234.0),
+        (t: DateTime.now().millisecondsSinceEpoch ~/ 1000, v: 9876.0),
+      ];
+      await tester.pumpWidget(_frame(
+        DayStrainDetail(
+          day: historical,
+          data: DayStrainData(
+            strain: 10.8,
+            wornMin: 600,
+            coveragePct: 42,
+            trends: {'steps': steps},
+          ),
+        ),
+        Brightness.dark,
+        2.0,
+      ));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.byType(DayStrainDetail)),
+      );
+      expect(find.text(localizations.formatShortDate(DateTime.parse(historical))),
+          findsOneWidget);
+      expect(find.textContaining('42%'), findsOneWidget);
+      final contributors = find.byType(ContributorsCard);
+      expect(find.descendant(of: contributors, matching: find.text('1,234')),
+          findsOneWidget);
+      expect(find.descendant(of: contributors, matching: find.text('9,876')),
+          findsNothing);
+      expect(find.text('Workouts and day timeline'), findsOneWidget);
     });
 
     // THE MEASURED whoop-4 CASE: a day derived at v70 with 89 % wear and a

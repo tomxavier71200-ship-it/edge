@@ -489,6 +489,42 @@ void main() {
 
 void _wiredFamilies() {
   group('SLP-08 — the SRI pairs name their two nights', () {
+    test('unobserved minutes never count toward the four measured nights', () {
+      final days = _synthDays(8);
+      for (final day in days) {
+        day.remove('tst_min');
+        ((day['hypnogram'] as List).single as Map)['stage'] = 'unobserved';
+      }
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      expect(regularity['value'], '—');
+    });
+
+    test('an unobserved stage masks wear for clock-aligned sleep agreement', () {
+      final days = _synthDays(8);
+      for (var i = 0; i < days.length; i++) {
+        final day = days[i];
+        final start = day['onset_sec'] as int;
+        final end = day['wake_sec'] as int;
+        final middle = start + 4 * 3600;
+        day['wear'] = {
+          'segments': [{'start': start, 'end': end, 'on': true}],
+        };
+        day['hypnogram'] = [
+          {'start': start, 'end': middle, 'stage': 'light'},
+          {
+            'start': middle,
+            'end': end,
+            'stage': i.isEven ? 'unobserved' : 'wake',
+          },
+        ];
+      }
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      final pairs = ((regularity['value'] as Map)['pairs'] as List).cast<Map>();
+      expect(pairs, hasLength(days.length - 1));
+      expect(pairs.map((pair) => pair['sri']), everyElement(100));
+      expect(pairs.map((pair) => pair['cases']), everyElement(240));
+    });
+
     test('every emitted pair resolves to the day before and the day itself',
         () {
       final days = _synthDays(30);

@@ -1595,6 +1595,7 @@ class LocalRepositoryImpl extends LocalRepository {
     return {
       // Headline 0–21 strain (the detail screen clamps to 0..21). Raw Banister
       // TRIMP is kept as the secondary "training load" figure.
+      'date': b['date'],
       'strain': strain,
       'training_load': trimp,
       'load': cd?['load'], // {acwr, acute, chronic, band} when ≥ history exists

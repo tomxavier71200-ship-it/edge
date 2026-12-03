@@ -6,12 +6,15 @@
 // last night was extreme enough to mention, and whether there is enough history
 // to say either. This pumps the whole page into a tall viewport and reads it.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/models/metric.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
+import 'package:openstrap_edge/ui2/screens/sleep_whoop.dart' show StageRangesCard;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:provider/provider.dart';
 
@@ -50,15 +53,18 @@ List<double> _flat(int n, double v) => List<double>.filled(n, v);
 class _SleepRepository extends LocalRepository {
   static const day = '2026-05-20';
   Map<String, dynamic> night = const {};
+  List<String> days = const [day];
+  Future<Map<String, dynamic>> Function(String)? loadNight;
 
   @override
-  Future<List<String>> availableDays() async => const [day];
+  Future<List<String>> availableDays() async => days;
 
   @override
   Future<Map<String, dynamic>> getToday() async => const {};
 
   @override
-  Future<Map<String, dynamic>> getDaySleepV2(String date) async => night;
+  Future<Map<String, dynamic>> getDaySleepV2(String date) async =>
+      loadNight == null ? night : loadNight!(date);
 
   @override
   Future<Map<String, dynamic>> getDayTimeline(String date) async => const {};
@@ -80,8 +86,9 @@ class _SleepRepository extends LocalRepository {
 
 /// The whole page, in a viewport tall enough to build every section — a
 /// `RenderFlex` overflow anywhere below the fold fails the pump.
-Future<void> _pump(WidgetTester t, SleepData d, {double scale = 1}) async {
-  t.view.physicalSize = Size(390 * 3, 5200 * 3 * scale);
+Future<void> _pump(WidgetTester t, SleepData d,
+    {double scale = 1, double width = 390}) async {
+  t.view.physicalSize = Size(width * 3, 5200 * 3 * scale);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   await t.pumpWidget(MediaQuery(
@@ -130,6 +137,42 @@ void main() {
     expect(t.state(find.byType(SleepDetail)), same(state));
   });
 
+  testWidgets('selecting another day hides old sleep and supports retry', (t) async {
+    const older = '2026-05-19';
+    final oldNight = Completer<Map<String, dynamic>>();
+    final repo = _SleepRepository()
+      ..days = const [_SleepRepository.day, older]
+      ..loadNight = (day) async =>
+          day == older ? oldNight.future : _night();
+    final app = AppState.forTesting()..repo = repo;
+    addTearDown(app.dispose);
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const SleepDetail(day: _SleepRepository.day),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('7h 23m'), findsOneWidget);
+
+    await t.tap(find.bySemanticsLabel('Previous day'));
+    await t.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('7h 23m'), findsNothing);
+
+    oldNight.completeError(StateError('Read interrupted'));
+    await t.pumpAndSettle();
+    expect(find.text('Sleep could not be loaded'), findsOneWidget);
+    expect(find.text('7h 23m'), findsNothing);
+
+    repo.loadNight = (_) async => _night(tst: 326);
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('5h 26m'), findsOneWidget);
+    expect(find.text('Sleep could not be loaded'), findsNothing);
+  });
+
   testWidgets('sleep screen does not repeat performance as hours vs needed',
       (t) async {
     final noon = DateTime(2026, 10, 15, 12).millisecondsSinceEpoch ~/ 1000;
@@ -175,7 +218,7 @@ void main() {
         effHistory: _flat(20, 91),
       ),
     );
-    expect(find.text('Time asleep'), findsOneWidget);
+    expect(find.text('Time asleep'), findsWidgets);
     expect(find.textContaining('Typical for you'), findsWidgets);
   });
 
@@ -385,26 +428,53 @@ void main() {
     expect(st.contains(SleepStage.light), isFalse);
   });
 
-  testWidgets('a night with a hole names the window it was measured over',
+  testWidgets('a recorded gap is visible and excluded from stage shares',
       (t) async {
     await _pump(
       t,
       SleepData(
         day: '2026-05-20',
-        night: _night(),
+        night: {..._night(tst: 360), 'rem_min': 105, 'efficiency': 360 / 380},
         tstHistory: _flat(20, 440),
         unobservedMin: 106, // 486 in bed, 380 watched
       ),
     );
     expect(find.text('WATCHED'), findsOneWidget);
-    expect(find.text('6h 20m'), findsOneWidget);
-    expect(find.textContaining('is not a measurement'), findsOneWidget);
+    expect(find.text('6h 20m'), findsWidgets);
+    expect(find.text('Not recorded'), findsOneWidget);
+    expect(find.text('1h 46m'), findsOneWidget);
+    expect(find.text('RECORDED TIME IN BED'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(StageRangesCard),
+        matching: find.text('45%'),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('a fully observed night says nothing about watching', (t) async {
+  testWidgets('a fully observed night has separate asleep and in-bed totals', (t) async {
     await _pump(t, SleepData(day: '2026-05-20', night: _night()));
     expect(find.text('WATCHED'), findsNothing);
-    expect(find.text('ASLEEP OF THAT'), findsOneWidget);
+    expect(find.text('Time asleep'), findsOneWidget);
+    expect(find.text('IN BED'), findsOneWidget);
+  });
+
+  testWidgets('compact WHOOP-style Sleep keeps corrections and Naps available',
+      (t) async {
+    final original = P.skin;
+    P.skin = Skin.whoop;
+    addTearDown(() => P.skin = original);
+    await _pump(
+      t,
+      SleepData(day: '2026-05-20', night: _night()),
+      scale: 3.1,
+      width: 320,
+    );
+    expect(find.text('Time asleep'), findsOneWidget);
+    expect(find.text('Set the times myself'), findsOneWidget);
+    expect(find.text('Naps'), findsOneWidget);
+    expect(find.text('Through the night'), findsOneWidget);
   });
 
   // ── SLP-02 · settling time, forced windows only ───────────────────────────
