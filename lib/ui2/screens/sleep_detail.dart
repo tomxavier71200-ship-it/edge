@@ -604,12 +604,26 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     final n = d.night;
     final performance = _perfOf(d, n);
     final unusual = _unusual(c, p, d, n);
+    final whoop = Look.whoop;
+    final timeline = [
+      const SizedBox(height: S.x3),
+      _night(c, p, d, n),
+      if (_scrub != null) _scrubCard(c, p, d),
+    ];
 
     return detailScaffold(c, title, info: kInfoSleep, coachBubble: true,
         center: center, [
-      _nightSummary(c, p, d, performance),
-      ...?_windowCard(c, p, d, n),
-      ..._napsButton(c, l, d.day),
+      if (whoop) ...[
+        if (performance != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: S.x4),
+            child: Center(child: _performanceDial(performance)),
+          ),
+      ] else ...[
+        _nightSummary(c, p, d, performance),
+        ...?_windowCard(c, p, d, n),
+        ..._napsButton(c, l, d.day),
+      ],
       ..._performanceFactors(p, d, n),
       _lastNightHeader(c, p, d),
       ?_overnightHr(d, n),
@@ -617,14 +631,18 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
         const SizedBox(height: S.x3),
         card,
       ],
-      const SizedBox(height: S.x3),
-      _night(c, p, d, n),
-      if (_scrub != null) _scrubCard(c, p, d),
+      if (!whoop) ...timeline,
 
       ..._whoopCards(c, d, n),
       ..._weekly(c, p, d),
 
-      if (!Look.whoop) ...[
+      if (whoop) ...[
+        const SizedBox(height: S.x4),
+        _nightSummary(c, p, d, null),
+        ...timeline,
+        ...?_windowCard(c, p, d, n),
+        ..._napsButton(c, l, d.day),
+      ] else ...[
         // ── AGAINST THE USER'S OWN NIGHTS ──
         if (_versusUsual(c, p, d, n) case final versus?)
           Section(l?.sleepDetailVersusUsualSection ?? 'Against your usual', versus),
@@ -1152,6 +1170,17 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     return out;
   }
 
+  Widget _performanceDial(double performance, {double size = 280}) => RingHero(
+        tag: RingHero.of('sleep'),
+        child: HeroDial(
+          value: (performance / 100).clamp(0.0, 1.0),
+          color: C.sleep,
+          number: (t) => '${(performance * t).round()}%',
+          label: 'Sleep performance',
+          size: size,
+        ),
+      );
+
   /// Put the overnight duration, its window and recording coverage together.
   Widget _nightSummary(BuildContext c, P p, SleepData d, double? performance) {
     final l = AppLocalizations.of(c);
@@ -1174,18 +1203,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
           : Color.alphaBlend(p.on(C.sleep).withValues(alpha: .06), p.card),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (performance != null) ...[
-          Center(
-            child: RingHero(
-              tag: RingHero.of('sleep'),
-              child: HeroDial(
-                value: (performance / 100).clamp(0.0, 1.0),
-                color: C.sleep,
-                number: (t) => '${(performance * t).round()}%',
-                label: 'Sleep performance',
-                size: 190,
-              ),
-            ),
-          ),
+          Center(child: _performanceDial(performance, size: 190)),
           const SizedBox(height: S.x4),
           Divider(color: p.line, height: 1),
           const SizedBox(height: S.x4),

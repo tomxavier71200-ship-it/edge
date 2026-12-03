@@ -874,13 +874,29 @@ void main() {
       );
       expect(find.text(localizations.formatShortDate(DateTime.parse(historical))),
           findsOneWidget);
-      expect(find.textContaining('42%'), findsOneWidget);
+      final dial = find.byType(HeroDial);
+      final legacyDial = tester.widget<HeroDial>(dial);
+      expect(legacyDial.label, 'Strain');
+      expect(legacyDial.size, 280);
+      expect(find.ancestor(of: dial, matching: find.byType(Surface)),
+          findsNothing);
       final contributors = find.byType(ContributorsCard);
       expect(find.descendant(of: contributors, matching: find.text('1,234')),
           findsOneWidget);
       expect(find.descendant(of: contributors, matching: find.text('9,876')),
           findsNothing);
-      expect(find.text('Workouts and day timeline'), findsOneWidget);
+      final trends = find.text('Recent weekly trends');
+      final coverage = find.textContaining('42%');
+      final workouts = find.text('Workouts and day timeline');
+      expect(tester.getTopLeft(contributors).dy,
+          lessThan(tester.getTopLeft(trends).dy));
+      expect(tester.getTopLeft(trends).dy,
+          lessThan(tester.getTopLeft(coverage).dy));
+      expect(tester.getTopLeft(coverage).dy,
+          lessThan(tester.getTopLeft(workouts).dy));
+      final trace = find.text('No minute-by-minute trace for this day');
+      expect(tester.getTopLeft(workouts).dy,
+          lessThan(tester.getTopLeft(trace).dy));
     });
 
     // THE MEASURED whoop-4 CASE: a day derived at v70 with 89 % wear and a

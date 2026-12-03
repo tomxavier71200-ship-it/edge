@@ -2,6 +2,15 @@
 
 Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Restored build 92 layout in the WHOOP skin
+
+Sleep again starts with the free-standing performance dial, followed by its
+contributors, overnight readings, and weekly view. Strain again starts with
+its free-standing blue dial, contributors, target, and weekly view. Timing
+corrections, workout navigation, and recording details remain available below.
+The focused run passed 208 tests. Thirty-two existing golden cases were skipped
+because their images are unavailable. This restoration is a follow-up to 93.
+
 ## iPhone score layout and interaction quality
 
 Sleep leads with Koop's lavender performance dial and related duration and

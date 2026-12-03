@@ -462,7 +462,7 @@ void main() {
     expect(find.text('IN BED'), findsOneWidget);
   });
 
-  testWidgets('compact WHOOP-style Sleep keeps corrections and Naps available',
+  testWidgets('WHOOP-style Sleep opens with its original dial and contributors',
       (t) async {
     final original = P.skin;
     P.skin = Skin.whoop;
@@ -479,7 +479,15 @@ void main() {
       width: 320,
     );
     expect(find.text('77%'), findsOneWidget);
-    expect(find.text('Time asleep'), findsOneWidget);
+    final dial = find.byType(HeroDial);
+    expect(t.widget<HeroDial>(dial).size, 280);
+    expect(find.ancestor(of: dial, matching: find.byType(Surface)), findsNothing);
+    final factors = find.byType(BandRow).first;
+    final night = find.text("Last Night's Sleep");
+    final details = find.text('Time asleep');
+    expect(t.getTopLeft(factors).dy, greaterThan(t.getBottomLeft(dial).dy));
+    expect(t.getTopLeft(night).dy, greaterThan(t.getBottomLeft(factors).dy));
+    expect(t.getTopLeft(details).dy, greaterThan(t.getBottomLeft(night).dy));
     expect(find.text('Set the times myself'), findsOneWidget);
     expect(find.text('Naps'), findsOneWidget);
     expect(find.text('Through the night'), findsOneWidget);
