@@ -8623,8 +8623,10 @@ class LocalDb {
     await db.transaction((txn) async {
       for (final r in rows) {
         final t = r['name'];
-        if (t is String) deleted += await txn.delete(t);
+        if (t is String && t != 'sync_cursor') deleted += await txn.delete(t);
       }
+      // Other table deletes can advance the Cloud revision in this table.
+      deleted += await txn.delete('sync_cursor');
     });
     return deleted;
   }
@@ -9118,7 +9120,8 @@ class LocalDb {
                 // This is a local mutation counter, not a portable band cursor.
                 if (t == 'sync_cursor' &&
                     (row['name'] == _cloudWorkoutRevision ||
-                        row['name'] == _cloudAnalysisRevision)) {
+                        row['name'] == _cloudAnalysisRevision ||
+                        row['name'] == _cloudManualRevision)) {
                   continue;
                 }
                 if (t == 'sessions') {

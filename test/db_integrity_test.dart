@@ -288,6 +288,37 @@ void main() {
     expect(await LocalDb.cloudDataMark(), isNot(logged));
   });
 
+  test('a restored journal advances the receiving phone’s own revision', () async {
+    const revision = 'cloud_manual_revision';
+    const day = '2026-08-06';
+    await LocalDb.putJournal('2026-08-07', '[]', 'Local note');
+    final before = int.parse((await LocalDb.getCursor(revision))!);
+
+    final path = p.join(await databaseFactory.getDatabasesPath(),
+        'cloud-journal-donor.db');
+    await databaseFactory.deleteDatabase(path);
+    addTearDown(() => databaseFactory.deleteDatabase(path));
+    final donor = await databaseFactory.openDatabase(path);
+    try {
+      await donor.execute('CREATE TABLE sync_cursor '
+          '(name TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)');
+      await donor.insert('sync_cursor', {
+        'name': revision, 'value': '10000', 'updated_at': 1,
+      });
+      await donor.execute('CREATE TABLE journal '
+          '(date TEXT PRIMARY KEY, tags_json TEXT, note TEXT, updated_at INTEGER)');
+      await donor.insert('journal', {
+        'date': day, 'tags_json': '[]', 'note': 'Restored note', 'updated_at': 1,
+      });
+    } finally {
+      await donor.close();
+    }
+
+    await LocalDb.importFromDbFile(path);
+    expect(await LocalDb.getCursor(revision), '${before + 1}');
+    expect((await LocalDb.journalRows()).any((row) => row['date'] == day), isTrue);
+  });
+
   test('an older backup cannot replace a user-corrected workout window', () async {
     final row = <String, Object?>{
       'id': 'corrected-workout',
