@@ -1052,42 +1052,43 @@ class StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
+    final message = [what, why, fix].where((part) => part.isNotEmpty).join('. ');
     return Surface(
       elevation: 0,
       color: p.card2,
       onTap: onFix,
-      semanticLabel: '$what. $why. $fix'.trim(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              leading ?? Icon(icon, size: 16, color: p.ink3),
-              const SizedBox(width: S.x2),
-              Expanded(
-                child: Text(
-                  what,
-                  style: F.body.copyWith(
-                    color: p.ink2,
-                    fontWeight: FontWeight.w600,
+      semanticLabel: message,
+      // The card owns the full message and the only action. Reading its
+      // visible text as descendants repeats the same status in VoiceOver.
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                leading ?? Icon(icon, size: 16, color: p.ink3),
+                const SizedBox(width: S.x2),
+                Expanded(
+                  child: Text(
+                    what,
+                    style: F.body.copyWith(
+                      color: p.ink2,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
+            ),
+            if (why.isNotEmpty) ...[
+              const SizedBox(height: S.x2),
+              Text(why, style: F.cap.copyWith(color: p.ink3, height: 1.5)),
             ],
-          ),
-          // A card may be a title and an action with no body. That is the
-          // minimal-text ideal, not a broken card — what it must never be is a
-          // title alone, which is why `fix` and `why` cannot both be empty at
-          // the call sites that matter.
-          if (why.isNotEmpty) ...[
-            const SizedBox(height: S.x2),
-            Text(why, style: F.cap.copyWith(color: p.ink3, height: 1.5)),
+            if (fix.isNotEmpty) ...[
+              const SizedBox(height: S.x3),
+              _Cta(fix, p.on(C.blue), arrow: onFix != null),
+            ],
           ],
-          if (fix.isNotEmpty) ...[
-            const SizedBox(height: S.x3),
-            _Cta(fix, p.on(C.blue), arrow: onFix != null),
-          ],
-        ],
+        ),
       ),
     );
   }

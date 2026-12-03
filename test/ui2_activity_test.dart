@@ -21,6 +21,7 @@ import 'support/app_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/gps/gps_source.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/prefs.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
@@ -156,6 +157,19 @@ class _StrainRepo extends LocalRepository {
   @override
   Future<Map<String, dynamic>> getDayWear(String date) async =>
       const {'worn_min': 600, 'coverage_pct': 42};
+}
+
+class _RefreshingStrainRepo extends _StrainRepo {
+  _RefreshingStrainRepo() : super(const [], storedDate: '2026-05-20');
+
+  double score = 12.4;
+  bool fails = true;
+
+  @override
+  Future<Map<String, dynamic>> getDayStrain(String date) async {
+    if (fails) throw StateError('Temporary read failure');
+    return {...await super.getDayStrain(date), 'strain': score};
+  }
 }
 
 /// The golden PNGs are NOT in the repo. They are machine-specific — two Flutter
@@ -724,7 +738,30 @@ void main() {
       await _loadType();
     });
 
-    testWidgets('day strain leads with the curve, and explains an empty day',
+    testWidgets('open Strain can retry and refreshes after analysis', (tester) async {
+      final repo = _RefreshingStrainRepo();
+      final app = AppState.forTesting()..repo = repo;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: app,
+        child: _frame(const DayStrainDetail(day: '2026-05-20'), Brightness.light, 1),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load strain'), findsOneWidget);
+
+      repo.fails = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('12.4'), findsOneWidget);
+
+      repo.score = 13.7;
+      app.bumpInsights();
+      await tester.pumpAndSettle();
+      expect(find.text('13.7'), findsOneWidget);
+      expect(find.text('12.4'), findsNothing);
+    });
+
+    testWidgets('day strain groups score and coverage, and explains an empty day',
         (tester) async {
       tester.view.physicalSize = const Size(390 * 3, 2200 * 3);
       tester.view.devicePixelRatio = 3;
@@ -758,7 +795,17 @@ void main() {
       expect(find.text('—'), findsNothing);
       // The assumed ceiling is PRINTED, not laundered into the score.
       expect(find.textContaining('190 bpm'), findsOneWidget);
-      expect(find.textContaining('51%'), findsOneWidget);
+      final scorePanel = find.ancestor(
+        of: find.byType(HeroDial),
+        matching: find.byType(Surface),
+      );
+      expect(find.descendant(of: scorePanel, matching: find.text('0–21 scale')),
+          findsOneWidget);
+      expect(find.descendant(of: scorePanel, matching: find.textContaining('51%')),
+          findsOneWidget);
+      // Individual workouts remain one tap away from the daily load view.
+      expect(tester.getTopLeft(find.text('Workouts and day timeline')).dy,
+          lessThan(tester.getTopLeft(find.text('STRAIN THROUGH THE DAY')).dy));
 
       // iOS reaches 3.1x. The inline metrics row and the five-swatch zone key
       // are the two things on this screen that can overflow there.
@@ -781,7 +828,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(_frame(
-          const DayStrainDetail(data: DayStrainData()),
+          const DayStrainDetail(
+              key: ValueKey('missing-day-strain'), data: DayStrainData()),
           Brightness.dark,
           1.0));
       await tester.pumpAndSettle();

@@ -2,6 +2,21 @@
 
 Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## iPhone score layout and interaction quality
+
+Sleep leads with Koop's lavender performance dial and related duration and
+recording details. Strain groups its blue dial, scale and coverage, then puts
+the selected day's workouts ahead of the continuous trace. The shared weekly
+chart header wraps at large text sizes.
+
+Strain refreshes when analysis writes a new result and offers retry after a
+failed initial read. Shared status and retry cards expose a single VoiceOver
+announcement. Recovery reuses one chart read for both its history and trend.
+
+186 focused Flutter tests passed. The suite skipped 32 existing golden cases
+with unavailable images. The clickable preview passed checks at 320 and 736 px.
+Physical iPhone layout, VoiceOver and responsiveness checks remain pending.
+
 ## Sleep and Strain calculation and iPhone interface
 
 Algorithm 133 excludes unobserved segments from sleep regularity even when

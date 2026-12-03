@@ -19,6 +19,7 @@ Map<String, dynamic> _day(int? score) => {
 
 class _Repository extends LocalRepository {
   Future<Map<String, dynamic>> current = Future.value(_day(null));
+  int recoveryReads = 0;
 
   @override
   Future<Map<String, dynamic>> getToday() => current;
@@ -32,10 +33,26 @@ class _Repository extends LocalRepository {
     int? from,
     int? to,
     Set<String> signals = const {},
-  }) async => const {};
+  }) async {
+    if (metric != 'recovery') return const {};
+    recoveryReads++;
+    return {
+      'points': [
+        {'t': DateTime.now().millisecondsSinceEpoch ~/ 1000, 'v': 70 + recoveryReads},
+      ],
+    };
+  }
 }
 
 void main() {
+  test('Recovery uses one chart read for the history and its contributor row', () async {
+    final repo = _Repository();
+    final data = await ReadinessData.load(repo);
+    expect(repo.recoveryReads, 1);
+    expect(data.series.last, 71);
+    expect(data.trends['readiness']!.single.v, 71);
+  });
+
   testWidgets('open Recovery updates and discards an older in-flight read', (
     tester,
   ) async {

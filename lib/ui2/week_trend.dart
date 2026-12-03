@@ -115,11 +115,13 @@ class WeekTrendCard extends StatelessWidget {
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(width: 10, height: 10, color: col),
                     const SizedBox(width: S.x2),
-                    Text(name.toUpperCase(),
-                        style: F.over.copyWith(
-                            color: p.ink,
-                            letterSpacing: 1.4,
-                            fontWeight: FontWeight.w700)),
+                    Flexible(
+                      child: Text(name.toUpperCase(),
+                          style: F.over.copyWith(
+                              color: p.ink,
+                              letterSpacing: 1.4,
+                              fontWeight: FontWeight.w700)),
+                    ),
                   ]),
               ],
             ),

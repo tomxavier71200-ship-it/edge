@@ -225,9 +225,10 @@ class DayStrainDetail extends StatefulWidget {
   State<DayStrainDetail> createState() => _DayStrainDetailState();
 }
 
-class _DayStrainDetailState extends State<DayStrainDetail> {
+class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
   DayStrainData? _d;
   bool _loading = true;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -240,17 +241,29 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  bool get revisionReloads => widget.data == null;
+
+  @override
+  void reload() => _load();
+
   Future<void> _load() async {
+    if (!mounted) return;
+    final token = beginRead(#strain);
     final repo = repoOf(context);
     if (repo == null) {
-      if (mounted) setState(() => _loading = false);
+      setState(() => _loading = false);
       return;
     }
     try {
       final d = await DayStrainData.load(repo, date: widget.day);
-      if (mounted) setState(() => (_d = d, _loading = false));
+      if (stillNewest(#strain, token)) {
+        setState(() => (_d = d, _loading = false, _loadFailed = false));
+      }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (stillNewest(#strain, token)) {
+        setState(() => (_loading = false, _loadFailed = true));
+      }
     }
   }
 
@@ -271,21 +284,20 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
         if (_loading && _d == null) ...[
           const SizedBox(height: S.x8),
           const Center(child: CircularProgressIndicator()),
+        ] else if (_loadFailed && _d == null) ...[
+          const SizedBox(height: S.x3),
+          StatusCard(
+            'Could not load strain',
+            'Try reading the saved activity for this day again.',
+            fix: l?.homeTryAgain ?? 'Try again',
+            icon: LucideIcons.databaseZap,
+            onFix: () {
+              setState(() => (_loading = true, _loadFailed = false));
+              _load();
+            },
+          ),
         ] else ...[
-          if (d.strain != null) _hero(d) else _missingScore(l, d),
-          if (d.strain != null &&
-              d.coveragePct != null &&
-              d.coveragePct! < _lowCoveragePct)
-            Padding(
-              padding: const EdgeInsets.only(bottom: S.x3),
-              child: StatusCard(
-                l?.dayStrainLowCoverageTitle(d.coveragePct!) ??
-                    'The band saw ${d.coveragePct}% of this day',
-                'This score reflects recorded time. Gaps can hide effort.',
-                icon: LucideIcons.watch,
-              ),
-            ),
-          ..._trace(p, l, d),
+          if (d.strain != null) _hero(p, l, d) else _missingScore(l, d),
           const SizedBox(height: S.x3),
           DoorRow(
             LucideIcons.list,
@@ -294,6 +306,8 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
             'See individual activities on this date.',
             onTap: () => go(c, DayTimelineScreen(day: dayId)),
           ),
+          const SizedBox(height: S.x3),
+          ..._trace(p, l, d),
           if (_rows(c, d, day) case final rows when rows.isNotEmpty)
             Section(
               'Recorded effort',
@@ -326,24 +340,48 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
   }
 
   // ── the gauge: the day's number against its own ceiling and today's target ─
-  Widget _hero(DayStrainData d) {
+  Widget _hero(P p, AppLocalizations? l, DayStrainData d) {
     final s = d.strain!;
     final tg = d.target;
-    return Padding(
-      padding: const EdgeInsets.only(top: S.x4, bottom: S.x5),
+    final coverage = d.coveragePct;
+    return Surface(
+      color: Color.alphaBlend(p.on(C.strain).withValues(alpha: .08), p.card),
       child: Column(children: [
-        // One dial, 0 to 21 round the circle, today's target as the faint
-        // band on the track.
         RingHero(
           tag: RingHero.of('strain'),
           child: HeroDial(
-          value: s / 21,
-          color: C.strain,
-          number: (t) => (s * t).toStringAsFixed(1),
-          label: 'All-day effort',
-          band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
+            value: s / 21,
+            color: C.strain,
+            number: (t) => (s * t).toStringAsFixed(1),
+            label: 'All-day effort',
+            band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
+            size: 202,
+          ),
         ),
+        Text(
+          '0–21 scale',
+          textAlign: TextAlign.center,
+          style: F.cap.copyWith(color: p.ink2),
         ),
+        if (coverage != null) ...[
+          const SizedBox(height: S.x3),
+          Divider(height: 1, color: p.line),
+          const SizedBox(height: S.x3),
+          Text(
+            l?.dayStrainLowCoverageTitle(coverage) ??
+                'The band saw $coverage% of this day',
+            textAlign: TextAlign.center,
+            style: F.label.copyWith(color: p.ink),
+          ),
+          if (coverage < _lowCoveragePct) ...[
+            const SizedBox(height: S.x1),
+            Text(
+              'This score reflects recorded time. Gaps can hide effort.',
+              textAlign: TextAlign.center,
+              style: F.cap.copyWith(color: p.ink2),
+            ),
+          ],
+        ],
       ]),
     );
   }

@@ -602,14 +602,15 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
 
     final p = P.of(c);
     final n = d.night;
+    final performance = _perfOf(d, n);
     final unusual = _unusual(c, p, d, n);
 
     return detailScaffold(c, title, info: kInfoSleep, coachBubble: true,
         center: center, [
-      _nightSummary(c, p, d),
+      _nightSummary(c, p, d, performance),
       ...?_windowCard(c, p, d, n),
       ..._napsButton(c, l, d.day),
-      ..._performance(c, p, d, n),
+      ..._performanceFactors(p, d, n),
       _lastNightHeader(c, p, d),
       ?_overnightHr(d, n),
       if (_stageCard(c, d, n) case final card?) ...[
@@ -659,15 +660,11 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     ]);
   }
 
-  /// Sleep performance as WHOOP shows it — slept over needed, in a ring — and
-  /// the contributors on a Poor / Sufficient / Optimal scale. Each row only
-  /// when its input exists: no need, no performance ring and no "hours vs
-  /// needed"; no regularity yet, no consistency row.
+  /// The sleep contributors, each shown only when its input exists.
   ///
   /// The bands are display bands, stated in the legend, not a clinical scale.
-  List<Widget> _performance(
-      BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
-    final perf = _perfOf(d, n);
+  List<Widget> _performanceFactors(
+      P p, SleepData d, Map<String, dynamic> n) {
     final sri = d.sri;
     // `efficiency` is 0…1 on the night; the rows print whole percent.
     final effRaw = (n['efficiency'] as num?)?.toDouble();
@@ -697,35 +694,20 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
                 ? Band3.poor
                 : (stress >= 1 ? Band3.sufficient : Band3.optimal)),
     ];
-    if (perf == null && rows.isEmpty) return const [];
+    if (rows.isEmpty) return const [];
     return [
-      if (perf != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: S.x4),
-          child: RingHero(
-            tag: RingHero.of('sleep'),
-            child: HeroDial(
-              value: (perf / 100).clamp(0.0, 1.0),
-              color: C.sleep,
-              number: (t) => '${(perf * t).round()}%',
-              label: 'Sleep performance',
-            ),
-          ),
-        ),
-      if (rows.isNotEmpty) ...[
-        Surface(
-          pad: const EdgeInsets.fromLTRB(S.x4, S.x1, S.x4, S.x4),
-          child: Column(children: [
-            for (var i = 0; i < rows.length; i++) ...[
-              if (i > 0) Divider(color: p.line, height: 1),
-              rows[i],
-            ],
-            const SizedBox(height: S.x3),
-            const BandLegend(),
-          ]),
-        ),
-        const SizedBox(height: S.x4),
-      ],
+      Surface(
+        pad: const EdgeInsets.fromLTRB(S.x4, S.x1, S.x4, S.x4),
+        child: Column(children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(color: p.line, height: 1),
+            rows[i],
+          ],
+          const SizedBox(height: S.x3),
+          const BandLegend(),
+        ]),
+      ),
+      const SizedBox(height: S.x4),
     ];
   }
 
@@ -1171,7 +1153,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
   }
 
   /// Put the overnight duration, its window and recording coverage together.
-  Widget _nightSummary(BuildContext c, P p, SleepData d) {
+  Widget _nightSummary(BuildContext c, P p, SleepData d, double? performance) {
     final l = AppLocalizations.of(c);
     final n = d.night;
     final tst = n['duration_min'] as num?;
@@ -1187,7 +1169,27 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       ],
     ];
     return Surface(
+      color: performance == null
+          ? null
+          : Color.alphaBlend(p.on(C.sleep).withValues(alpha: .06), p.card),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (performance != null) ...[
+          Center(
+            child: RingHero(
+              tag: RingHero.of('sleep'),
+              child: HeroDial(
+                value: (performance / 100).clamp(0.0, 1.0),
+                color: C.sleep,
+                number: (t) => '${(performance * t).round()}%',
+                label: 'Sleep performance',
+                size: 190,
+              ),
+            ),
+          ),
+          const SizedBox(height: S.x4),
+          Divider(color: p.line, height: 1),
+          const SizedBox(height: S.x4),
+        ],
         Text(l?.sleepDetailTimeAsleep ?? 'Time asleep',
             style: F.body.copyWith(color: p.ink2)),
         const SizedBox(height: S.x1),

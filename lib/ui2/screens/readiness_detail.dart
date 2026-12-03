@@ -129,7 +129,7 @@ class ReadinessData {
     }
     final today = await repo.getToday();
     final cd = await repo.getInsights();
-    final chart = await repo.getChart('recovery');
+    final recoveryPoints = pointsOf(await repo.getChart('recovery'));
 
     final daily = today['daily'];
     final gb = cd['readiness_glassbox'];
@@ -165,9 +165,13 @@ class ReadinessData {
       ],
       inputsUsed: (v['inputs_used'] as num?)?.toInt() ?? 0,
       heldOverNight: heldOverNightOf(today),
-      series: denseDays(pointsOf(chart), 90),
-      trends: await loadTrendSeries(
-          repo, const ['readiness', 'hrv', 'resting_hr', 'resp_rate', 'sleep_perf']),
+      series: denseDays(recoveryPoints, 90),
+      trends: {
+        'readiness': recoveryPoints,
+        ...await loadTrendSeries(
+          repo, const ['hrv', 'resting_hr', 'resp_rate', 'sleep_perf'],
+        ),
+      },
       // Only read when there is nothing to explain away — a scored day has no
       // diag in its bundle anyway, and this is one more day_result decode.
       //

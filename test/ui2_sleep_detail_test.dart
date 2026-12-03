@@ -190,6 +190,8 @@ void main() {
       ),
     );
     expect(find.text('77%'), findsOneWidget);
+    expect(t.getTopLeft(find.text('77%')).dy,
+        lessThan(t.getTopLeft(find.text('Time asleep')).dy));
     expect(find.text('61%'), findsWidgets);
   });
 
@@ -465,12 +467,18 @@ void main() {
     final original = P.skin;
     P.skin = Skin.whoop;
     addTearDown(() => P.skin = original);
+    final noon = DateTime(2026, 5, 20, 12).millisecondsSinceEpoch ~/ 1000;
     await _pump(
       t,
-      SleepData(day: '2026-05-20', night: _night()),
+      SleepData(
+        day: '2026-05-20',
+        night: _night(),
+        trends: {'sleep_perf': [(t: noon, v: 77.0)]},
+      ),
       scale: 3.1,
       width: 320,
     );
+    expect(find.text('77%'), findsOneWidget);
     expect(find.text('Time asleep'), findsOneWidget);
     expect(find.text('Set the times myself'), findsOneWidget);
     expect(find.text('Naps'), findsOneWidget);
