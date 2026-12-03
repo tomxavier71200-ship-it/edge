@@ -25,8 +25,27 @@ import 'metric_detail.dart';
 import 'more_screen.dart' show DoorRow;
 import 'wellness_screen.dart' show JournalFindings;
 
+/// The saved day's Recovery values, shared by Home and its detail screen.
+({Metric score, Metric early, Metric rough, bool fromWhoop}) savedRecoveryOf(
+  Map<String, dynamic> overview,
+) {
+  final whoop = overview['whoop'];
+  final imported = whoop is Map ? whoop['readiness'] : null;
+  return (
+    score: metricOf(imported ?? overview['readiness']),
+    early: imported == null
+        ? metricOf(overview['readiness_early'])
+        : Metric.empty,
+    rough: imported == null
+        ? metricOf(overview['readiness_rough'])
+        : Metric.empty,
+    fromWhoop: imported != null,
+  );
+}
+
 class ReadinessData {
   final Metric readiness;
+  final bool fromWhoop;
 
   /// The early estimate (short baseline) while [readiness] calibrates.
   final Metric early;
@@ -70,6 +89,7 @@ class ReadinessData {
 
   const ReadinessData({
     this.readiness = Metric.empty,
+    this.fromWhoop = false,
     this.early = Metric.empty,
     this.rough = false,
     this.breakdown = const [],
@@ -96,7 +116,17 @@ class ReadinessData {
     return block is Map ? block.cast<String, dynamic>() : null;
   }
 
-  static Future<ReadinessData> load(LocalRepository repo) async {
+  static Future<ReadinessData> load(LocalRepository repo, {String? day}) async {
+    if (day != null) {
+      final saved = savedRecoveryOf(await repo.getDayOverview(day));
+      final hasEarly = saved.early.value != null;
+      return ReadinessData(
+        readiness: saved.score,
+        early: hasEarly ? saved.early : saved.rough,
+        rough: !hasEarly,
+        fromWhoop: saved.fromWhoop,
+      );
+    }
     final today = await repo.getToday();
     final cd = await repo.getInsights();
     final chart = await repo.getChart('recovery');
@@ -278,7 +308,8 @@ class RecoveryMadeOf extends StatelessWidget {
 
 class ReadinessDetail extends StatefulWidget {
   final ReadinessData? data;
-  const ReadinessDetail({super.key, this.data});
+  final String? day;
+  const ReadinessDetail({super.key, this.data, this.day});
 
   @override
   State<ReadinessDetail> createState() => _ReadinessDetailState();
@@ -313,7 +344,7 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
       return;
     }
     try {
-      final d = await ReadinessData.load(repo);
+      final d = await ReadinessData.load(repo, day: widget.day);
       if (stillNewest(#readiness, token)) {
         setState(() => (_d = d, _loading = false));
       }
@@ -329,14 +360,13 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
     final d = _d ?? const ReadinessData();
     final v = d.readiness.value;
     final band = readinessBand(v, l);
+    final historical = widget.day != null;
 
-    // No date in the nav bar. It named the held-over night, and the headline
-    // can no longer BE that night — a date up here now would be labelling
-    // today's number with somebody else's day.
+    // The title date and score come from the same day. Today's route keeps
+    // today's label even while the latest overnight is still being processed.
     return detailScaffold(c, 'Recovery',
         info: kInfoRecovery,
-        // Recovery is always today's, so the bar says TODAY, WHOOP-style.
-        center: dayCenter(todayLabel(), const [], (_) {}), [
+        center: dayCenter(widget.day ?? todayLabel(), const [], (_) {}), [
       if (_loading && _d == null) ...[
         const SizedBox(height: S.x8),
         const Center(child: CircularProgressIndicator()),
@@ -406,6 +436,13 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
                   label: 'Recovery',
                 ),
               ),
+              if (d.fromWhoop) ...[
+                const SizedBox(height: S.x4),
+                Text(
+                  'Imported from WHOOP',
+                  style: F.cap.copyWith(color: p.ink3),
+                ),
+              ],
               // WHOOP mode: WHOOP's dial carries no word under it.
               if (!Look.whoop) ...[
                 const SizedBox(height: S.x4),
@@ -453,9 +490,14 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
         // WHOOP's Behavior Insights: what you log, against your recovery. The
         // analysis is the journal's own (JournalFindings); this is its door
         // from the screen where the question comes up.
-        DoorRow(LucideIcons.lightbulb, C.yellow, 'Behavior insights',
-            'What you log — alcohol, late meals, caffeine — against your recovery',
-            onTap: () => go(c, const JournalFindings())),
+        if (historical)
+          DoorRow(LucideIcons.chartLine, C.green, 'Recovery trends',
+              'Your Recovery over time',
+              onTap: () => go(c, const MetricDetail('readiness')))
+        else
+          DoorRow(LucideIcons.lightbulb, C.yellow, 'Behavior insights',
+              'What you log — alcohol, late meals, caffeine — against your recovery',
+              onTap: () => go(c, const JournalFindings())),
         const SizedBox(height: S.x5),
 
         // Not in WHOOP mode: WHOOP's Recovery goes from Behavior Insights
@@ -480,7 +522,7 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
               ),
             ]),
           ),
-        ] else if (!Look.whoop && v != null)
+        ] else if (!historical && !Look.whoop && v != null)
           Section(
             l?.readinessDetailWhatWentIntoIt ?? 'What went into it',
             StatusCard(
@@ -509,7 +551,7 @@ class _ReadinessDetailState extends State<ReadinessDetail> with RevisionReload {
 
         // The header used to say "Last 90 days" over a chart of five points.
         // It says what is drawn.
-        if (!Look.whoop) ...[
+        if (!historical && !Look.whoop) ...[
         Section(
           _historyTitle(c, d),
           !d.series.any((v) => v != null)

@@ -2,6 +2,29 @@
 
 Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Local upload resilience and historical Recovery fixes
+
+During a Cloud upload, a dropped connection or Drive server error now triggers
+one check of the same upload session. Koop sends only the bytes Drive still
+needs, or accepts the completed result if only the final reply went missing.
+The transfer keeps its existing time limit. An expired session remains eligible
+for the next Cloud retry. A simulated upload interrupted after 75% acceptance
+resent only the final 25% of the file.
+
+Cloud delta creation now overlaps checkpoint hashing with SQLite comparison.
+On a retained 265 MB Windows debug fixture, median delta creation went from
+5.42 to 3.43 seconds across three runs per version. The delta size matched.
+This measurement covers delta creation with a warm filesystem cache.
+
+A Recovery ring tapped on a historical Home day now opens that day's saved
+score or estimate. The screen keeps imported WHOOP attribution and a separate
+route to Recovery trends. The date comes from the score that is visible, even
+while a day switch is loading.
+
+91 focused Flutter tests and 25 web and release checks passed. The dashboard's
+SQL.js runtime reconstructed all 56 tables of the retained checkpoint and
+SQLite integrity passed. The updated build still needs an iPhone trial.
+
 ## Local follow-up toward 8/10
 
 The derive scheduler now rechecks band transfer, workout and iOS background

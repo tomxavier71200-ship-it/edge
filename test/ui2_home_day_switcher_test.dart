@@ -182,6 +182,45 @@ void main() {
     expect(find.textContaining("WHOOP's numbers"), findsOneWidget);
   });
 
+  for (final (source, repo, score) in [
+    ('Koop', _Repo(), '42%'),
+    ('WHOOP', _WhoopRepo(), '44%'),
+  ]) {
+    testWidgets('a past $source Recovery ring opens its day and score', (t) async {
+      final app = AppState.forTesting()..repo = repo;
+      addTearDown(app.dispose);
+      await t.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: app),
+          ChangeNotifierProvider(
+            create: (_) => ThemeController.seed(
+              AppThemeChoice.light, Brightness.light,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: const Scaffold(body: HomeScreen(hour: 9)),
+        ),
+      ));
+      await _settle(t);
+      await t.tap(find.bySemanticsLabel('Previous day'));
+      await _settle(t);
+      await t.tap(find.text(score));
+      await _settle(t);
+
+      expect(find.byType(ReadinessDetail), findsOneWidget);
+      expect(find.text(dayNavWords(_yesterday).$1), findsOneWidget);
+      expect(find.text(score), findsOneWidget);
+      expect(find.text('70%'), findsNothing);
+      expect(
+        find.text('Imported from WHOOP'),
+        source == 'WHOOP' ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('Recovery trends'), findsOneWidget);
+    });
+  }
+
   testWidgets('a past day with nothing recorded says so, not "sync the band"',
       (t) async {
     final app = AppState.forTesting();

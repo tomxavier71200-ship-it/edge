@@ -493,8 +493,10 @@ class CloudSync extends ChangeNotifier {
     } on DriveException catch (e) {
       return _fail(e.unauthorized
           ? 'Google sign-in expired. Tap Sync now to sign in again.'
-          : 'Google Drive refused the request (${e.status}).',
-          retryable: e.status == 429 || (e.status >= 500 && e.status < 600));
+          : e.incompleteUpload
+              ? 'Google Drive did not finish the upload. Tap Sync now to retry.'
+              : 'Google Drive refused the request (${e.status}).',
+          retryable: e.retryable);
     } on TimeoutException {
       return _fail('Google Drive did not answer.', retryable: true);
     } on SocketException {

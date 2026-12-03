@@ -1968,6 +1968,7 @@ class HomeData {
     // WHOOP's imported numbers, where the person has them for this day, are
     // what the rings show (labelled); otherwise Koop's own.
     final w = overview['whoop'] is Map ? overview['whoop'] as Map : const {};
+    final recovery = savedRecoveryOf(overview);
     // That day's sleep and activities, for "My Day".
     Map<String, dynamic> timeline = const {};
     try {
@@ -1980,16 +1981,12 @@ class HomeData {
       name: profile['name']?.toString(),
       dayId: date,
       pastDay: date,
-      readiness: metricOf(w['readiness'] ?? overview['readiness']),
+      readiness: recovery.score,
       // The same labelled estimates the day showed when it was today, so a
       // past day does not read "Not scored" where it once read "Early
       // estimate". Only when neither WHOOP nor the full score has a number.
-      readinessEarly: w['readiness'] == null
-          ? metricOf(overview['readiness_early'])
-          : Metric.empty,
-      readinessRough: w['readiness'] == null
-          ? metricOf(overview['readiness_rough'])
-          : Metric.empty,
+      readinessEarly: recovery.early,
+      readinessRough: recovery.rough,
       rhr: metricOf(w['rhr'] ?? overview['resting_hr']),
       strain: metricOf(w['strain'] ?? strain['strain']),
       steps: metricOf(strain['steps']),
@@ -2283,14 +2280,11 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
 
   void _openCustomize() => go(context, const CustomizeScreen());
 
-  /// A ring's own screen, for the day the switcher is SHOWING — a past day's
-  /// ring used to open today's screen under a different number. Recovery's
-  /// screen is about today only, so a past day opens its recovery trend.
+  /// Follow the displayed data while a newly selected day is loading.
   void _openRing(BuildContext c, HomeRingKind k) {
-    final past = _day != null && _day != todayLabel() ? _day : null;
+    final past = _d?.pastDay;
     go(c, switch (k) {
-      HomeRingKind.recovery =>
-        past == null ? const ReadinessDetail() : const MetricDetail('readiness'),
+      HomeRingKind.recovery => ReadinessDetail(day: past),
       // The cycle still running is the held-over day's (see [HomeData.cycleDay]).
       HomeRingKind.strain => DayStrainDetail(day: past ?? _d?.cycleDay),
       HomeRingKind.sleep => SleepDetail(day: past),
@@ -2888,8 +2882,11 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                 builder: (c) {
                   final need = needMessageFromNote(d.readiness.note);
                   return StatusCard(
-                    l?.homeReadinessNotScoredTitle ??
-                        'Recovery is not scored today',
+                    d.pastDay == null
+                        ? (l?.homeReadinessNotScoredTitle ??
+                            'Recovery is not scored today')
+                        : (l?.readinessDetailNotScoredTitle ??
+                            'Recovery is not scored'),
                     need != null
                         ? (l?.homeReadinessNeedBody(need) ??
                               '$need to know what normal looks like for you.')
@@ -2902,7 +2899,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                                   'Nothing recorded says why.'),
                     fix: l?.homeSeeWhatWasMissing ?? 'See what was missing',
                     icon: LucideIcons.batteryCharging,
-                    onFix: () => go(c, const ReadinessDetail()),
+                    onFix: () => _openRing(c, HomeRingKind.recovery),
                   );
                 },
               ),
