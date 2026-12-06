@@ -85,6 +85,59 @@ class _SleepRepository extends LocalRepository {
   Future<List<Map<String, dynamic>>> sleepWindows({int days = 60}) async => [];
 }
 
+class _SleepCorrectionApp extends AppState {
+  _SleepCorrectionApp(_SleepRepository repository, {this.edit, this.clear})
+      : super.forTesting() {
+    repo = repository;
+  }
+
+  final Future<void> Function(String, DateTime, DateTime)? edit;
+  final Future<void> Function(String)? clear;
+
+  @override
+  Future<void> setSleepOverride(
+    String date,
+    DateTime onset,
+    DateTime offset, {
+    String source = 'manual',
+  }) =>
+      edit!(date, onset, offset);
+
+  @override
+  Future<void> clearSleepOverride(String date) => clear!(date);
+}
+
+Future<void> _pumpCorrection(WidgetTester t, _SleepCorrectionApp app) async {
+  t.view.physicalSize = const Size(390 * 3, 5200 * 3);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+  addTearDown(app.dispose);
+  await t.pumpWidget(ChangeNotifierProvider<AppState>.value(
+    value: app,
+    child: MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: const SleepDetail(day: _SleepRepository.day),
+    ),
+  ));
+  await t.pumpAndSettle();
+}
+
+Future<void> _changeManualTimes(WidgetTester t) async {
+  await t.tap(find.text('Change the times'));
+  await t.pumpAndSettle();
+  for (final minute in ['42', '25']) {
+    await t.tap(find.byTooltip('Switch to text input mode'));
+    await t.pumpAndSettle();
+    final inputs = find.descendant(
+      of: find.byType(TimePickerDialog),
+      matching: find.byType(TextFormField),
+    );
+    await t.enterText(inputs.last, minute);
+    await t.tap(find.widgetWithText(TextButton, 'OK'));
+    await t.pumpAndSettle();
+  }
+}
+
 /// The whole page, in a viewport tall enough to build every section — a
 /// `RenderFlex` overflow anywhere below the fold fails the pump.
 Future<void> _pump(WidgetTester t, SleepData d,
@@ -180,6 +233,114 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Sleep could not be loaded'), findsNothing);
+  });
+
+  testWidgets('a repeat sleep edit waits for the newest read of both times',
+      (t) async {
+    const older = '2026-05-19';
+    const day = _SleepRepository.day;
+    final before = {..._night(), 'sleep_source': 'manual'};
+    final repo = _SleepRepository()
+      ..days = const [day, older]
+      ..night = before;
+    final write = Completer<void>();
+    final firstRead = Completer<Map<String, dynamic>>();
+    final freshRead = Completer<Map<String, dynamic>>();
+    var reads = 0;
+    var olderReads = 0;
+    final app = _SleepCorrectionApp(repo, edit: (date, onset, offset) {
+      expect(date, day);
+      expect(onset, DateTime(2026, 5, 19, 23, 42));
+      expect(offset, DateTime(2026, 5, 20, 7, 25));
+      repo.loadNight = (date) async {
+        if (date == older) {
+          olderReads++;
+          return _night(tst: 326);
+        }
+        return ++reads == 1 ? firstRead.future : freshRead.future;
+      };
+      return write.future;
+    });
+    await _pumpCorrection(t, app);
+    await _changeManualTimes(t);
+    expect(find.text('Re-analysing the night…'), findsOneWidget);
+    final changeTimes = find.widgetWithText(TextButton, 'Change the times');
+    expect(t.widget<TextButton>(changeTimes).onPressed, isNull);
+    expect(reads, 0);
+
+    write.complete();
+    await t.pumpAndSettle();
+    expect(reads, 1);
+    await t.tap(find.bySemanticsLabel('Previous day'), warnIfMissed: false);
+    expect(olderReads, 0);
+    app.bumpInsights();
+    await t.pumpAndSettle();
+    expect(reads, 2);
+
+    firstRead.complete(before);
+    await t.pumpAndSettle();
+    expect(find.text('Re-analysing the night…'), findsOneWidget);
+    freshRead.complete({
+      ...before,
+      'onset_ts': DateTime(2026, 5, 19, 23, 42).millisecondsSinceEpoch ~/ 1000,
+      'wake_ts': DateTime(2026, 5, 20, 7, 25).millisecondsSinceEpoch ~/ 1000,
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Re-analysing the night…'), findsNothing);
+    expect(find.text('That correction has not been applied'), findsNothing);
+    expect(find.text('11:42 PM → 7:25 AM'), findsOneWidget);
+
+    await t.tap(find.bySemanticsLabel('Previous day'));
+    await t.pumpAndSettle();
+    expect(olderReads, 1);
+    expect(find.text('5:26'), findsWidgets);
+  });
+
+  testWidgets('retry verifies both sleep times after a failed correction read',
+      (t) async {
+    final repo = _SleepRepository()
+      ..night = {..._night(), 'sleep_source': 'manual'};
+    final app = _SleepCorrectionApp(repo, edit: (_, onset, offset) async {
+      repo.night = {
+        ...repo.night,
+        'onset_ts': onset.millisecondsSinceEpoch ~/ 1000,
+        'wake_ts': offset.millisecondsSinceEpoch ~/ 1000 + 1,
+      };
+      repo.loadNight = (_) async => throw StateError('Read interrupted');
+    });
+    await _pumpCorrection(t, app);
+    await _changeManualTimes(t);
+    expect(find.text('Sleep could not be loaded'), findsOneWidget);
+    expect(find.text('That correction has not been applied'), findsNothing);
+
+    repo.loadNight = null;
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text('That correction has not been applied'), findsOneWidget);
+    expect(find.text('You set this window'), findsOneWidget);
+
+    repo.night = {...repo.night, 'wake_ts': (repo.night['wake_ts'] as int) - 1};
+    app.bumpInsights();
+    await t.pumpAndSettle();
+    expect(find.text('That correction has not been applied'), findsNothing);
+  });
+
+  testWidgets('undo rejection requires an automatic result', (t) async {
+    final repo = _SleepRepository()
+      ..night = {'has_sleep': false, 'sleep_source': 'rejected'};
+    final app = _SleepCorrectionApp(repo, clear: (_) async {
+      repo.night = {};
+    });
+    await _pumpCorrection(t, app);
+    await t.tap(find.text('Undo — go back to automatic'));
+    await t.pumpAndSettle();
+    expect(find.text('That correction has not been applied'), findsOneWidget);
+
+    repo.night = {'has_sleep': false, 'sleep_source': 'none'};
+    app.bumpInsights();
+    await t.pumpAndSettle();
+    expect(find.text('No night to show'), findsOneWidget);
+    expect(find.text('That correction has not been applied'), findsNothing);
   });
 
   testWidgets('sleep screen does not repeat performance as hours vs needed',

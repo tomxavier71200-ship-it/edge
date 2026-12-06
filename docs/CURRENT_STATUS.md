@@ -1,6 +1,22 @@
 # Koop development status
 
-Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
+Updated 2026-12-06. Read this with `AGENTS.md`, then only the files relevant to the task.
+
+## Sleep corrections and Home date reliability
+
+Algorithm 134 uses earlier saved sleep windows for usual sleep timing. It
+handles both stored window formats and excludes the night being recalculated
+and later nights. The algorithm upgrade can revisit days with retained inputs.
+
+Sleep corrections wait for active analysis and recalculate the edited date.
+Clearing an override can restage a finalized day. Sleep Detail verifies the
+saved source and times before reporting whether the edit applied. Home keeps
+the selected date visible while it loads and offers a retry after a read error.
+
+160 focused tests and scoped Dart analysis passed. The opt-in replay passed
+separately on two retained nights using a disposable copy. It checked agreement
+across saved results, Home, and Sleep Detail, plus manual workout edit retention.
+Reference accuracy and iPhone behavior after this update remain unverified.
 
 ## Restored build 92 Sleep and Strain layouts
 

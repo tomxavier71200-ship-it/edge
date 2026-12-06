@@ -7974,22 +7974,23 @@ class LocalDb {
     };
   }
 
-  /// The stored sleep WINDOW for each of the [limit] most recent days, newest
-  /// first, WITHOUT touching `payload_json`.
+  /// The stored sleep window for each of the [limit] most recent days, newest
+  /// first. [beforeDay] restricts the range before the limit is applied.
   ///
-  /// `day_result.window_json` already holds the sleep-window Metric envelope
-  /// (`{value: {onset_ms, offset_ms, …}, confidence, tier, …}`) in its own
-  /// column, so onset/offset are one small projected read — no bundle decode,
-  /// no per-day round trip. Rows: `{day_id, window_json}`.
-  static Future<List<Map<String, dynamic>>> sleepWindowRows(int limit) async {
+  /// Rows project `{day_id, window_json}` without reading `payload_json`.
+  static Future<List<Map<String, dynamic>>> sleepWindowRows(
+    int limit, {
+    String? beforeDay,
+  }) async {
     final db = await instance;
     return db.rawQuery(
       'SELECT r.day_id AS day_id, r.window_json AS window_json '
       'FROM day_result r '
       '$_servedDayJoin '
       'WHERE r.skipped = 0 '
+      '${beforeDay == null ? '' : 'AND r.day_id < ? '}'
       'ORDER BY r.day_id DESC LIMIT ?',
-      [limit],
+      [?beforeDay, limit],
     );
   }
 

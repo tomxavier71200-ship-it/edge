@@ -6,6 +6,8 @@
 // regression in the wiring between `HomeScreen` and `HomeData.loadForDay`
 // would actually fail this.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -26,8 +28,10 @@ import 'package:openstrap_edge/ui2/ui2.dart';
 // as `HomeData.load`'s own callers do, so the fixture has to agree with the
 // same clock or "step forward back to today" would (wrongly, for the
 // fixture's sake only) take the `loadForDay` path instead.
-final _today = todayLabel();
-final _yesterday = dayLabelOf(DateTime.now().subtract(const Duration(days: 1)));
+final _now = DateTime.now();
+final _today = todayLabel(_now);
+final _yesterday =
+    dayLabelOf(DateTime(_now.year, _now.month, _now.day - 1));
 
 /// Two distinct days, each with its own readiness/strain/steps — so a test
 /// asserting the switcher actually swapped the screen's numbers, not just
@@ -159,6 +163,45 @@ void main() {
     await t.tap(find.bySemanticsLabel('Next day'));
     await _settle(t);
     expect(find.text('70%'), findsOneWidget);
+  });
+
+  testWidgets('a slow historical read hides the previous day and can be retried',
+      (t) async {
+    final repo = _RetryPastRepo();
+    final app = AppState.forTesting()..repo = repo;
+    addTearDown(app.dispose);
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: ChangeNotifierProvider<AppState>.value(
+        value: app,
+        child: const Scaffold(body: HomeScreen(hour: 9)),
+      ),
+    ));
+    await _settle(t);
+    expect(find.text('70%'), findsOneWidget);
+
+    await t.tap(find.bySemanticsLabel('Previous day'));
+    await t.pump();
+    final selectedDay = find.descendant(
+      of: find.byType(DayNav),
+      matching: find.text(dayNavWords(_yesterday).$1),
+    );
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('70%'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    repo.firstRead.completeError(StateError('Temporary read failure'));
+    await t.pumpAndSettle();
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('70%'), findsNothing);
+    expect(find.text('No data for this day'), findsNothing);
+    expect(find.text('This day could not be read'), findsOneWidget);
+
+    await t.tap(find.text('Try again'));
+    await _settle(t);
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('42%'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
   });
 
   testWidgets("a day with WHOOP's imported numbers shows them, labelled",
@@ -293,4 +336,14 @@ class _WhoopRepo extends _Repo {
         'resting_hr': 60,
         'whoop': {'readiness': 44.0, 'rhr': 58.0, 'strain': 13.8},
       };
+}
+
+class _RetryPastRepo extends _Repo {
+  final firstRead = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> getDayOverview(String date) =>
+      date == _yesterday && !firstRead.isCompleted
+          ? firstRead.future
+          : super.getDayOverview(date);
 }

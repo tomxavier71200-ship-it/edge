@@ -1935,7 +1935,9 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // enforce the workout trim minimum after clipping to precise bout endpoints.
 // 132 -> 133: Exclude explicitly missing epochs from sleep regularity and
 // give day strain its recorded time instead of credit for gaps in coverage.
-const int kAlgoVersion = 133;
+// 133 -> 134: Use saved sleep windows from before the target day to set the
+// habitual midsleep prior, including the flat format written by derivation.
+const int kAlgoVersion = 134;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -2752,19 +2754,26 @@ class DerivationEngine {
   /// passes could then derive the same day at once, and `partial`/`finalized`
   /// are decided before the write transaction, so the slower one's PARTIAL row
   /// could land on top of the faster one's complete row.
-  static bool _running = false;
+  static Completer<void>? _activeRun;
+  static bool get _running => _activeRun != null;
   bool get running => _running;
+
+  static void _finishRun() {
+    final finished = _activeRun!;
+    _activeRun = null;
+    finished.complete();
+  }
 
   /// Run [body] under the process-wide derivation lock, returning [busy]
   /// unchanged if a pass is already in flight. Only for entry points that do
   /// NOT call another locked entry point (which would deadlock-by-skip).
   static Future<T> _withRunLock<T>(T busy, Future<T> Function() body) async {
     if (_running) return busy;
-    _running = true;
+    _activeRun = Completer<void>();
     try {
       return await body();
     } finally {
-      _running = false;
+      _finishRun();
     }
   }
   final Map<String, dynamic> _diag = {
@@ -2806,7 +2815,7 @@ class DerivationEngine {
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     final startedAt = DateTime.now().millisecondsSinceEpoch;
     _diag
       ..['running'] = true
@@ -3052,7 +3061,7 @@ class DerivationEngine {
       } catch (e) {
         _log('[derive] strain rescale failed (kept old values): $e');
       }
-      _running = false;
+      _finishRun();
       final finishedAt = DateTime.now().millisecondsSinceEpoch;
       _diag
         ..['running'] = false
@@ -3069,11 +3078,21 @@ class DerivationEngine {
     Profile profile,
     Set<String> days, {
     bool force = true,
+    bool waitForTurn = false,
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (days.isEmpty) return 0;
+    if (waitForTurn) {
+      // A user correction needs a new read of its saved inputs. The pass that
+      // already holds the lock may have read the date before the edit landed.
+      var active = _activeRun;
+      while (active != null) {
+        await active.future;
+        active = _activeRun;
+      }
+    }
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     final startedAt = DateTime.now().millisecondsSinceEpoch;
     _diag
       ..['running'] = true
@@ -3185,7 +3204,7 @@ class DerivationEngine {
         ..['stage'] = 'idle'
         ..['finished_at'] = finishedAt
         ..['duration_ms'] = finishedAt - startedAt;
-      _running = false;
+      _finishRun();
     }
   }
 
@@ -3419,7 +3438,9 @@ class DerivationEngine {
     // ~36 h of substrate, so without the STORED windows the prior can never
     // fire in production and every night is anchored to the 03:30 cold start.
     // Read on main (the DB lives here) and capture into the worker.
-    final priorSleep = await _storedSleepHistory(excludeDay: dayId);
+    final priorSleep = override == null
+        ? await _storedSleepHistory(dayId)
+        : const <({int startSec, int endSec, String dayKey})>[];
     // Cancellable + TIMED OUT. This site previously used a bare `Isolate.run`
     // with no timeout at all, so a hung staging pass never completed its future
     // — `_running` stayed true and `DeriveScheduler._drain` never returned, i.e.
@@ -3674,30 +3695,20 @@ class DerivationEngine {
   /// bundle decode. Days with no window contribute nothing; the prior itself
   /// abstains below 14 distinct days.
   ///
-  /// [excludeDay] drops the day being staged: its stored window is the PREVIOUS
-  /// derive's answer for the very question being asked, and a re-derive that
-  /// reads its own last answer back is not reproducible.
+  /// [targetDay] and later nights cannot inform a historical night's prior.
   Future<List<({int startSec, int endSec, String dayKey})>>
-  _storedSleepHistory({int days = 60, String? excludeDay}) async {
+  _storedSleepHistory(String targetDay) async {
     final out = <({int startSec, int endSec, String dayKey})>[];
     try {
-      for (final r in await LocalDb.sleepWindowRows(days)) {
-        final dayKey = r['day_id'] as String?;
-        if (dayKey == null || dayKey.isEmpty || dayKey == excludeDay) continue;
-        final raw = r['window_json'];
-        if (raw is! String || raw.isEmpty) continue;
-        final decoded = jsonDecode(raw);
-        // `value` is the string '—' on a night with no sleep — only a Map when
-        // a window was actually found.
-        final v = decoded is Map ? decoded['value'] : null;
-        if (v is! Map) continue;
-        final onsetMs = (v['onset_ms'] as num?)?.toDouble();
-        final offsetMs = (v['offset_ms'] as num?)?.toDouble();
-        if (onsetMs == null || offsetMs == null) continue;
-        final startSec = (onsetMs / 1000).round();
-        final endSec = (offsetMs / 1000).round();
-        if (startSec <= 0 || endSec <= startSec) continue;
-        out.add((startSec: startSec, endSec: endSec, dayKey: dayKey));
+      for (final row in await LocalDb.sleepWindowRows(60, beforeDay: targetDay)) {
+        final dayKey = row['day_id'] as String?;
+        final window = decodeSavedSleepWindow(row['window_json']);
+        if (dayKey == null || dayKey.isEmpty || window == null) continue;
+        out.add((
+          startSec: (window.onsetMs / 1000).round(),
+          endSec: (window.offsetMs / 1000).round(),
+          dayKey: dayKey,
+        ));
       }
     } catch (e) {
       _log('sleep history for midsleep prior FAILED/skipped: $e');
@@ -4150,7 +4161,7 @@ class DerivationEngine {
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     try {
       // Baseline gate: compute the CURRENT signature and compare to the stored
       // one. Unchanged → nothing to refresh; bail cheaply (no redundant writes).
@@ -4241,7 +4252,7 @@ class DerivationEngine {
       return 0;
     } finally {
       await _runStorageHousekeeping();
-      _running = false;
+      _finishRun();
     }
   }
 
