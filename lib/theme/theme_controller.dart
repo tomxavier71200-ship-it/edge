@@ -8,8 +8,6 @@
 // "Ember on Char" from the login/signup screen onward. The choice is persisted
 // and editable later from onboarding and Profile; UI updates live on change.
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,26 +52,35 @@ class ThemeController extends ChangeNotifier {
         WidgetsBinding.instance.platformDispatcher.platformBrightness;
     // Surface family and accent: set on P BEFORE the first frame, so the app
     // never paints one frame in the default and then jumps.
+    final storedSkin = prefs.getString(_kSkin);
     ui2.P.skin = ui2.Skin.values.firstWhere(
-        (s) => s.name == prefs.getString(_kSkin),
-        orElse: () => ui2.Skin.carbon);
+        (s) => s.name == storedSkin, orElse: () => ui2.Skin.carbon);
+    final storedWhoopLayout = prefs.getBool(_kWhoopLayout);
+    final whoopLayout = storedWhoopLayout ?? ui2.P.skin == ui2.Skin.whoop;
+    ui2.Look.whoopLayout = whoopLayout;
     final accent = prefs.getInt(_kAccent);
-    if (accent != null &&
-        ui2.kAccents.any((a) => a.$2.toARGB32() == accent)) {
-      ui2.P.accentColor = Color(accent);
-    }
+    ui2.P.accentColor =
+        ui2.kAccents.firstWhere((a) => a.$2.toARGB32() == accent,
+            orElse: () => ui2.kAccents.first).$2;
     ui2.Look.ring = ui2.RingStyle.values.firstWhere(
         (r) => r.name == prefs.getString(_kRing),
         orElse: () => ui2.RingStyle.thin);
     ui2.Look.rounded = prefs.getBool(_kRounded) ?? false;
     ui2.Look.compact = prefs.getBool(_kCompact) ?? false;
     ui2.Look.textScale = (prefs.getDouble(_kText) ?? 1.0).clamp(.85, 1.3);
+    // Older versions encoded the layout in the skin. Preserve the active
+    // appearance and record the inferred layout once, including the off case.
+    if (storedWhoopLayout == null) {
+      await prefs.setBool(_kWhoopLayout, whoopLayout);
+    }
     final c = ThemeController._(choice, platform);
     c._applySystemChrome();
     return c;
   }
 
   static const String _kSkin = 'ui.skin';
+  static const String _kWhoopLayout = 'ui.whoop_layout';
+  static const String _kBeforeWhoop = 'ui.before_whoop';
   static const String _kAccent = 'ui.accent';
   static const String _kRing = 'ui.ring_style';
   static const String _kRounded = 'ui.numbers_rounded';
@@ -94,9 +101,14 @@ class ThemeController extends ChangeNotifier {
   /// Customize → Theme.
   Future<void> setSkin(ui2.Skin s) async {
     if (ui2.P.skin == s) return;
+    ui2.Look.whoopLayout ??= whoopLook;
     ui2.P.skin = s;
     _changed();
     final prefs = await SharedPreferences.getInstance();
+    // The startup fallback can use a seeded controller before migration.
+    if (!prefs.containsKey(_kWhoopLayout)) {
+      await prefs.setBool(_kWhoopLayout, whoopLook);
+    }
     await prefs.setString(_kSkin, s.name);
   }
 
@@ -124,65 +136,20 @@ class ThemeController extends ChangeNotifier {
     await prefs.setDouble(_kText, ui2.Look.textScale);
   }
 
-  static const String _kBeforeWhoop = 'ui.before_whoop';
+  /// Profile → Settings → WHOOP mode, independent of the selected skin.
+  bool get whoopLook => ui2.Look.whoop;
 
-  /// Profile → Settings → WHOOP look: on while the WHOOP surface family is
-  /// the one in use.
-  bool get whoopLook => ui2.P.skin == ui2.Skin.whoop;
-
-  /// The "WHOOP look" switch. On: remembers the current look, then sets
-  /// WHOOP's surfaces (sampled from its screens), its blue, solid rings,
-  /// condensed numbers, normal spacing and text. Off: puts back exactly the
-  /// look that was there before.
   Future<void> setWhoopLook(bool on) async {
+    if (ui2.Look.whoopLayout == on) return;
+    ui2.Look.whoopLayout = on;
+    _changed();
     final prefs = await SharedPreferences.getInstance();
-    if (on) {
-      if (whoopLook) return;
-      await prefs.setString(_kBeforeWhoop, jsonEncode({
-        'skin': ui2.P.skin.name,
-        'accent': ui2.P.accentColor.toARGB32(),
-        'ring': ui2.Look.ring.name,
-        'rounded': ui2.Look.rounded,
-        'compact': ui2.Look.compact,
-        'text': ui2.Look.textScale,
-      }));
-      ui2.P.skin = ui2.Skin.whoop;
-      ui2.P.accentColor = ui2.kAccents.first.$2;
-      await prefs.setString(_kSkin, ui2.P.skin.name);
-      await prefs.setInt(_kAccent, ui2.P.accentColor.toARGB32());
-      await setLook(
-          ring: ui2.RingStyle.classic,
-          rounded: false,
-          compact: false,
-          textScale: 1);
-      return;
-    }
-    if (!whoopLook) return;
-    Map<String, dynamic> b = const {};
-    try {
-      b = jsonDecode(prefs.getString(_kBeforeWhoop) ?? '{}')
-          as Map<String, dynamic>;
-    } catch (_) {}
-    final skin = ui2.Skin.values.firstWhere((s) => s.name == b['skin'],
-        orElse: () => ui2.Skin.carbon);
-    ui2.P.skin = skin == ui2.Skin.whoop ? ui2.Skin.carbon : skin;
-    final a = b['accent'];
-    ui2.P.accentColor = a is int && ui2.kAccents.any((k) => k.$2.toARGB32() == a)
-        ? Color(a)
-        : ui2.kAccents.first.$2;
-    await prefs.setString(_kSkin, ui2.P.skin.name);
-    await prefs.setInt(_kAccent, ui2.P.accentColor.toARGB32());
-    await prefs.remove(_kBeforeWhoop);
-    await setLook(
-        ring: ui2.RingStyle.values.firstWhere((r) => r.name == b['ring'],
-            orElse: () => ui2.RingStyle.thin),
-        rounded: b['rounded'] == true,
-        compact: b['compact'] == true,
-        textScale: (b['text'] as num?)?.toDouble() ?? 1);
+    await prefs.setBool(_kWhoopLayout, on);
   }
 
-  /// Customize → Reset: every look choice back to the design default.
+  /// Customize → Reset: restore the default appearance.
   Future<void> resetLook() async {
+    ui2.Look.whoopLayout ??= whoopLook;
     ui2.P.skin = ui2.Skin.carbon;
     ui2.P.accentColor = ui2.kAccents.first.$2;
     await setLook(
@@ -190,6 +157,7 @@ class ThemeController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kSkin);
     await prefs.remove(_kAccent);
+    await prefs.remove(_kBeforeWhoop);
   }
 
   static AppThemeChoice _parse(String? s) => switch (s) {

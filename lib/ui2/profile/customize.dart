@@ -83,7 +83,7 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
       Text('Changes apply right away and stay on this phone.',
           style: F.cap.copyWith(color: p.ink3)),
       Section(
-        'Theme',
+        'Theme colors',
         Surface(
           child: Wrap(spacing: S.x3, runSpacing: S.x3, children: [
             for (final s in Skin.values)
