@@ -2379,7 +2379,12 @@ class AppState extends ChangeNotifier {
     try {
       // Reverting removes the row from sleepOverrideDays. Explicitly select
       // the date so a finalized night can still return to automatic detection.
-      final days = await _derive.runDays(_profile, {day}, waitForTurn: true);
+      final days = await _derive.runDays(
+        _profile,
+        {day},
+        waitForTurn: true,
+        refreshFrozenRecovery: true,
+      );
       if (days == 0 || _disposed || _resetting) return;
       await LocalDb.refreshComputeFreshness();
       bumpInsights();

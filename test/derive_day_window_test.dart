@@ -279,6 +279,57 @@ void main() {
         earlierWindow);
   });
 
+  test('historical sleep restlessness separates observed stretches at an outage',
+      () async {
+    const dayLabel = '2026-04-15';
+    final start = DateTime(2026, 4, 15, 1).millisecondsSinceEpoch ~/ 1000;
+    final middle = start + 3600 + 59;
+    final last = start + 2 * 3600 + 59;
+    final end = last + 30 * 60;
+    final db = await LocalDb.instance;
+    final batch = db.batch();
+    void addStillRun(int from, int to, {required bool turned}) {
+      for (var ts = from; ts < to; ts++) {
+        batch.insert('decoded_onehz', {
+          'device_id': LocalDb.kPrimaryDeviceId,
+          'rec_ts': ts,
+          'ts_ms': ts * 1000,
+          'counter': ts - start,
+          'hr': 55,
+          'ax': turned ? 1.0 : 0.0,
+          'ay': 0.0,
+          'az': turned ? 0.0 : 1.0,
+          'device_family': 'gen4',
+        });
+      }
+    }
+
+    addStillRun(start, start + 30 * 60, turned: false);
+    addStillRun(middle, middle + 30 * 60, turned: false);
+    addStillRun(last, end, turned: true);
+    await batch.commit(noResult: true);
+    await LocalDb.putSleepOverride(
+      dayId: dayLabel,
+      onsetTs: start,
+      offsetTs: end,
+      source: 'manual',
+    );
+
+    final done = await DerivationEngine().runDays(
+      const Profile(),
+      {dayLabel},
+      force: true,
+    );
+    expect(done, 1);
+    final row = (await LocalDb.dayResult(dayLabel))!;
+    final payload = jsonDecode(row['payload_json'] as String) as Map;
+    expect(payload['restlessness'], {
+      'restless_min': 0,
+      'movement_bouts': 0,
+      'longest_still_min': 30,
+    });
+  });
+
   // ── never impute a profile ────────────────────────────────────────────────
 
   group('absent profile abstains instead of imputing', () {

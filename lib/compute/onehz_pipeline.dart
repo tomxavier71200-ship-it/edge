@@ -870,26 +870,16 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
       'note': composite.note,
     };
   }
-  // Plews lnRMSSD readiness. `readinessLnRmssd` is contractually handed the
-  // trailing history with TONIGHT AS THE LAST ELEMENT and takes strictly the
-  // prior elements as its baseline (analytics v38). So appending `lnToday`
-  // exactly once is right — PROVIDED `d.lnRmssdHistory` holds only days BEFORE
-  // this one. It didn't: the engine filled it from an unfiltered trailing
-  // `metric_series` window that already contained the row a previous derive of
-  // THIS day wrote, so today was in its own baseline AND counted a second time
-  // by this append. The engine now self-excludes the target date
-  // (`_attachHistory` → `_BaselineHistoryCache.valuesBefore`), which is what
-  // makes this single append the correct, non-duplicating one.
-  final lnHist = [...d.lnRmssdHistory, ?lnToday];
-  final lnReadiness = lnHist.length >= 4
-      ? readinessLnRmssd(lnHist)
-      : Metric<ReadinessLnRmssd>.absent(
+  // The clinical lnRMSSD stack reads today's value from the last element.
+  // Without a measured value tonight, the last historical night must stay
+  // in the baseline rather than masquerading as today's measurement.
+  final lnReadiness = lnToday == null
+      ? Metric<ReadinessLnRmssd>.absent(
           tier: Tier.high,
           inputs_used: const ['ln_rmssd_history'],
-          // A BASELINE shortfall, so it gets the baseline grammar the UI
-          // already turns into "Need N more nights".
-          note: needBaselineNote(have: lnHist.length, need: 4),
-        );
+          note: needInputNote('overnight_hrv'),
+        )
+      : readinessLnRmssd([...d.lnRmssdHistory, lnToday]);
 
   // ── STRAIN: Banister TRIMP over the WAKE span (per-minute day HR) ──────────
   final prof = d.profile;

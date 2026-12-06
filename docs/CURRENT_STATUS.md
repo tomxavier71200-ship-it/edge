@@ -2,6 +2,29 @@
 
 Updated 2026-12-06. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## Sleep, Strain, and Recovery calculation corrections
+
+Algorithm 135 includes recorded waking minutes in Sleep Regularity, respects
+clock changes, and compares consecutive dates. Nocturnal movement and
+stillness break across missing recordings. Cycle strain uses exact recorded
+minutes on both dates. Today's wake estimate supplies the same strain and
+coverage to Home and Strain detail while the same-day result is pending.
+
+Recovery requires the current night's measured HRV for its clinical HRV
+reading. A verified sleep correction can recompute or clear today's pinned
+score. Today's pin cannot replace an absent result or a historical trend value.
+
+Six regressions reproduced on algorithm 134 and passed on 135. Three retained
+nights passed a replay against a disposable copy. The replay produced three
+Strain scores with a fixture profile and one full Recovery score, checked the
+stored and displayed values, and preserved sleep and workout edits. One other
+night's onset differed from the saved export on the original code. Its actual
+onset is unverified. The WHOOP export and retained recordings cover different
+dates. Same-night accuracy and iPhone behavior still need reference validation.
+
+The full Flutter suite passed 4,724 tests with 681 skips. Dart analysis and
+all 25 dashboard, Cloud, and dependency checks passed.
+
 ## Sleep corrections and Home date reliability
 
 Algorithm 134 uses earlier saved sleep windows for usual sleep timing. It
