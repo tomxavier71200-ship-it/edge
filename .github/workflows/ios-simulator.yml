@@ -1,7 +1,7 @@
 name: ios-simulator
 
 # The iPhone app built for the iOS SIMULATOR, so it can be tried in a browser
-# from a machine that is not a Mac. Each push to whoop-ui builds Runner.app,
+# from a machine that is not a Mac. Each push to a configured branch builds Runner.app,
 # attaches it to the run, and — when the repo has an APPETIZE_API_TOKEN
 # secret — uploads it to Appetize.io, which runs it on a virtual iPhone in a
 # browser tab. The simulator has no Bluetooth: no band, sample/imported data
@@ -16,7 +16,7 @@ name: ios-simulator
 on:
   workflow_dispatch:
   push:
-    branches: ['whoop-ui']
+    branches: ['whoop-ui', 'koop-preview-94']
 
 permissions:
   contents: read
@@ -26,7 +26,8 @@ jobs:
     # macos-latest is ARM64 and has repeatedly failed to acquire a hosted
     # runner. GitHub documents macos-15-intel as the supported Intel pool.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    # Cold simulator builds have exceeded the previous one-hour job limit.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
