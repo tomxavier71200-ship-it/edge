@@ -15,6 +15,16 @@ palette and repaint when its colors change.
 They covered the Settings flow at 320 points with large text, palette changes
 with the Health tab open, restart persistence, and legacy preferences.
 
+## Manual band sync request path
+
+The manual history request no longer waits for its optional SQLite diagnostics
+ledger write before polling the band and sending the history command. A queued
+ledger write could leave the BLE link connected while no request had reached
+the band. A fake-link regression holds that write open and verifies both
+GET_DATA_RANGE and SEND_HISTORICAL_DATA still go out. This is source-level
+verification; the latest shared status report is build 96 and contains no BLE
+request trace, so the exact iPhone failure still needs a fresh-device report.
+
 ## Restored build 92 Sleep and Strain layouts
 
 Both skins use the earlier free-standing dials and their original section

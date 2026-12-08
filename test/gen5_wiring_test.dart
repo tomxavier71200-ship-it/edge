@@ -11,6 +11,7 @@
 //   - the alarm bodies are generation-specific, and the gen4 forms are
 //     hardware-verified, so the gen5 additions must not disturb them.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -122,6 +123,54 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(BleEngine.resetBandClaimForTest);
   tearDown(BleEngine.resetBandClaimForTest);
+
+  group('manual history request diagnostics', () {
+    test('a stalled SQLite ledger write does not hold the request path',
+        () async {
+      final ledgerWrite = Completer<void>();
+      var ledgerStarted = false;
+      final sentOpcodes = <int>[];
+      late final BleEngine engine;
+      engine = BleEngine(onRecord: (_, _) async {}, onState: (_) {})
+        ..debugManualSyncLedgerWrite = () {
+          ledgerStarted = true;
+          return ledgerWrite.future;
+        };
+      engine.debugInstallFakeLink(
+        listening: true,
+        onWrite: (frame) async {
+          final inner = parseFrame(frame, profile: BandProfile.gen4)!.inner;
+          final opcode = inner[2];
+          sentOpcodes.add(opcode);
+          if (opcode == Cmd.getClock) {
+            engine.debugAbsorbDecoded(Decoded('cmd_response', {
+              'opcode': Cmd.getClock,
+              'req_seq': inner[1],
+              'cmd_status': CommandAwaiter.statusSuccess,
+              'clock_epoch': _wallNow(),
+            }));
+          }
+          return true;
+        },
+      );
+
+      // The exact history trigger must reach the fake radio even while its
+      // diagnostic write remains blocked, then return a truthful sent result.
+      expect(
+        await engine
+            .requestHistorySync()
+            .timeout(const Duration(seconds: 2)),
+        isTrue,
+      );
+      expect(ledgerStarted, isTrue);
+      expect(ledgerWrite.isCompleted, isFalse);
+      expect(sentOpcodes, contains(Cmd.getDataRange));
+      expect(sentOpcodes, contains(Cmd.sendHistoricalData));
+
+      ledgerWrite.complete();
+      await ledgerWrite.future;
+    });
+  });
 
   group('P0 — a plausibility-dropped record is archived, never discarded', () {
     test('an implausibly-old record lands in the archive as gate_dropped', () {
