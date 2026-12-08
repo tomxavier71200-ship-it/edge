@@ -2280,7 +2280,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
 
   void _openCustomize() => go(context, const CustomizeScreen());
 
-  /// Open the details for the day shown by the ring.
+  /// Follow the displayed data while a newly selected day is loading.
   void _openRing(BuildContext c, HomeRingKind k) {
     final past = _d?.pastDay;
     go(c, switch (k) {
@@ -2354,27 +2354,8 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
     setState(() {
       _day = day;
       _loading = true;
-      _failed = false;
-      _miniDials = false;
     });
     _load(reuseSeries: true);
-  }
-
-  Widget _readFailure(AppLocalizations? l, {String? day}) {
-    final title = day == null
-        ? (l?.homeLoadFailedTitle ?? 'Today could not be read')
-        : (l?.welcomeSourceCouldNotBeRead(prettyDay(day, l)) ??
-            'This day could not be read');
-    return StatusCard(
-      title,
-      l?.homeLoadFailedBody ?? 'Try loading the saved readings again.',
-      fix: l?.homeTryAgain ?? 'Try again',
-      icon: LucideIcons.databaseZap,
-      onFix: () {
-        setState(() => (_loading = true, _failed = false));
-        _load();
-      },
-    );
   }
 
   /// The "nothing derived yet" card, upgraded with the one thing it used to
@@ -2615,7 +2596,18 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
             if (_loading)
               const Center(child: CircularProgressIndicator())
             else if (_failed)
-              _readFailure(l)
+              StatusCard(
+                l?.homeLoadFailedTitle ?? 'Today could not be read',
+                l?.homeLoadFailedBody ??
+                    'The stored day failed to load. Nothing was deleted — this is a '
+                        'read that went wrong, not missing data.',
+                fix: l?.homeTryAgain ?? 'Try again',
+                icon: LucideIcons.databaseZap,
+                onFix: () {
+                  setState(() => (_loading = true, _failed = false));
+                  _load();
+                },
+              )
             else
               Builder(
                 builder: (c) {
@@ -2655,10 +2647,6 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
         d.steps.value == null &&
         d.calories.isEmpty;
 
-    // Keep the date controls usable while its readings are loading.
-    final selectedDay = _day ?? d.dayId;
-    final hasSelectedData = selectedDay == d.dayId;
-
     // Whether the switcher is showing today or a day stepped back onto —
     // gates the plan/live-workout copy below, which is about what to DO
     // today and reads as a stale instruction on a day already in the past.
@@ -2673,7 +2661,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
     final streak = _streakOf(d);
     // WHOOP's floating coach line: only for today, and only with a coach set
     // up — without one there is nothing behind it to open.
-    final Widget? bubble = hasSelectedData && isToday && coachReady(c)
+    final Widget? bubble = isToday && coachReady(c)
         ? Positioned(
             left: S.x4,
             right: S.x4,
@@ -2694,7 +2682,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
         : null;
 
     final list = DaySwipe(
-        day: selectedDay,
+        day: _day ?? d.dayId,
         days: _days,
         onDay: _goDay,
         child: _refreshable(
@@ -2712,7 +2700,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
           // them — the watch comes off the CROSSDAY rollup, so it can carry a real
           // state on a morning whose own bundle has not derived yet, which is
           // exactly the morning you would most want to be told.
-          if (hasSelectedData) ...?_bodyWatch(c, d),
+          ...?_bodyWatch(c, d),
           // ── top bar: you · the day · the band ──
           Padding(
             padding: const EdgeInsets.only(top: S.x3),
@@ -2725,17 +2713,17 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                 final side = hasStreak ? 108.0 : 76.0;
                 final day = _days.length < 2
                     ? Center(
-                        child: Look.whoop && selectedDay == todayLabel()
+                        child: Look.whoop && d.dayId == todayLabel()
                             ? Text('TODAY',
                                 style: F.label.copyWith(
                                     color: p.ink,
                                     letterSpacing: 2,
                                     fontWeight: FontWeight.w700))
-                            : Text(prettyDay(selectedDay, l),
+                            : Text(prettyDay(d.dayId, l),
                                 style: F.head.copyWith(color: p.ink)),
                       )
                     : DayNav(
-                        day: selectedDay,
+                        day: _day ?? d.dayId,
                         days: _days,
                         onDay: _goDay,
                         colors: {
@@ -2795,7 +2783,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                 onTap: () => go(c, const MyDevices()),
               ),
             ),
-          if (hasSelectedData && d.whoopNumbers)
+          if (d.whoopNumbers)
             Padding(
               padding: const EdgeInsets.only(top: S.x2),
               child: Text(
@@ -2804,7 +2792,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                 style: F.cap.copyWith(color: p.ink3),
               ),
             ),
-          if (hasSelectedData && isToday && !bare)
+          if (isToday && !bare)
             if (_homeSyncNotice(c, l) case final notice?)
               Padding(
                 padding: const EdgeInsets.only(top: S.x2),
@@ -2829,7 +2817,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                         const SizedBox(width: S.x2),
                         // How far the band's data reaches, always — the question "am
                         // I looking at today, or at last night?" answered here.
-                        Flexible(child: syncedThroughLine(c, selectedDay, l)),
+                        Flexible(child: syncedThroughLine(c, d.dayId, l)),
                       ],
                     ),
                   ),
@@ -2846,13 +2834,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
           ),
 
           if (isToday) _cloudStatus(),
-          if (!hasSelectedData) ...[
-            const SizedBox(height: S.x3),
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else
-              _readFailure(l, day: isToday ? null : selectedDay),
-          ] else if (bare) ...[
+          if (bare) ...[
             // A live workout holds derivation, so a bare day with a session open
             // is the hold at work, not a sync problem — see [workoutHoldCard].
             // Only for TODAY: a live workout right now says nothing about why a
@@ -3039,7 +3021,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
         ],
       ),
     ));
-    if (!hasSelectedData || bare || !RingTrio.has(d)) {
+    if (bare || !RingTrio.has(d)) {
       return bubble == null ? list : Stack(children: [list, bubble]);
     }
     // Scrolled past the big dials, small ones pin to the top, WHOOP-style,

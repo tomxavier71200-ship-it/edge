@@ -2243,11 +2243,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  bool _reanalyzing = false;
-  int _pendingSleepAnalyses = 0;
-
-  /// True while a user-initiated analysis is queued or running.
-  bool get reanalyzing => _reanalyzing || _pendingSleepAnalyses > 0;
+  /// True while a user-initiated full re-analysis is running (drives the button's
+  /// spinner). Separate from the engine's internal coalescing flag.
+  bool reanalyzing = false;
 
   /// Human-readable progress for the Re-analyze button, e.g. "Analyzing 3/12".
   /// Empty when idle. Updated per-day as the sweep advances.
@@ -2268,7 +2266,7 @@ class AppState extends ChangeNotifier {
   /// derived (for a result message). Use when screens are empty despite stored raw.
   Future<int> reanalyzeAll() async {
     if (reanalyzing) return 0;
-    _reanalyzing = true;
+    reanalyzing = true;
     reanalyzeProgress = 'Analyzing…';
     notifyListeners();
     try {
@@ -2293,7 +2291,7 @@ class AppState extends ChangeNotifier {
       _log('[derive] reanalyze failed: $e');
       return 0;
     } finally {
-      _reanalyzing = false;
+      reanalyzing = false;
       reanalyzeProgress = '';
       notifyListeners(); // screens re-read the derived store
     }
@@ -2319,7 +2317,7 @@ class AppState extends ChangeNotifier {
       offsetTs: offsetSec,
       source: source,
     );
-    await _reanalyzeEditedSleep(day: date);
+    await _reanalyzeForOverride();
   }
 
   /// Confirm the HR-led fallback's proposal for [date] (Approach 2): accept the
@@ -2337,7 +2335,7 @@ class AppState extends ChangeNotifier {
       offsetTs: offset,
       source: 'confirmed',
     );
-    await _reanalyzeEditedSleep(day: date);
+    await _reanalyzeForOverride();
   }
 
   /// Reject a day's detected main sleep entirely — "this was not sleep at
@@ -2363,38 +2361,20 @@ class AppState extends ChangeNotifier {
       offsetTs: offset ?? (fallback + 1),
       source: 'rejected',
     );
-    await _reanalyzeEditedSleep(day: date);
+    await _reanalyzeForOverride();
   }
 
   /// Remove a manual/confirmed override for [date] — revert to auto/fallback.
   Future<void> clearSleepOverride(String date) async {
     await LocalDb.deleteSleepOverride(date);
-    await _reanalyzeEditedSleep(day: date);
-  }
-
-  Future<void> _reanalyzeEditedSleep({required String day}) async {
-    if (_disposed || _resetting) return;
-    _pendingSleepAnalyses++;
-    notifyListeners();
-    try {
-      // Reverting removes the row from sleepOverrideDays. Explicitly select
-      // the date so a finalized night can still return to automatic detection.
-      final days = await _derive.runDays(_profile, {day}, waitForTurn: true);
-      if (days == 0 || _disposed || _resetting) return;
-      await LocalDb.refreshComputeFreshness();
-      bumpInsights();
-      unawaited(_sendUpdatedAnalysis());
-    } finally {
-      _pendingSleepAnalyses--;
-      notifyListeners();
-    }
+    await _reanalyzeForOverride();
   }
 
   /// Force-derive after a sleep-override change so the affected day restages from
   /// the user's window (the engine force-includes override days even if locked).
   Future<void> _reanalyzeForOverride() async {
     if (reanalyzing) return;
-    _reanalyzing = true;
+    reanalyzing = true;
     notifyListeners();
     try {
       await _derive.run(_profile, force: true);
@@ -2406,7 +2386,7 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       _log('[derive] sleep-override re-derive failed: $e');
     } finally {
-      _reanalyzing = false;
+      reanalyzing = false;
       notifyListeners();
     }
   }
