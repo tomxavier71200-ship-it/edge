@@ -196,7 +196,6 @@ const _inputWhy = {
       'There is no resting heart rate from a scored night to measure against.',
   'scored_night': 'There is no scored night to read this from.',
   'nn_beats': 'Too few clean beat-to-beat intervals to work this out.',
-  'overnight_hrv': 'This night has no usable heart-rate variability reading.',
   'resp_windows':
       'Too few half-hour stretches of clean breathing through the night to '
           'compare against each other.',

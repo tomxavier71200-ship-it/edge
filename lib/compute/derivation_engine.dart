@@ -1937,10 +1937,7 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // give day strain its recorded time instead of credit for gaps in coverage.
 // 133 -> 134: Use saved sleep windows from before the target day to set the
 // habitual midsleep prior, including the flat format written by derivation.
-// 134 -> 135: Use observed clock minutes from neighboring dates for sleep
-// regularity, break restlessness across outages, require tonight's HRV for
-// clinical HRV-based Recovery, and keep cycle strain on exact recorded time.
-const int kAlgoVersion = 135;
+const int kAlgoVersion = 134;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -2191,9 +2188,8 @@ const int _headlineFreezeMarginSec = 60 * 60;
 ///
 /// - Not yet a complete overnight → no pin (the headline tracks the live value).
 /// - First complete overnight → pin the live value.
-/// - Routine same-day looks → keep the first pin, even if the score drifts.
-/// - A user sleep correction → use the corrected score, or stop pinning if
-///   the corrected night no longer has a complete, scorable result.
+/// - Later same-day looks → keep the FIRST pin (the whole point: no daytime
+///   drift — a re-derive that would RAISE or LOWER the score is ignored).
 /// - A new day → the prior day's pin no longer applies; re-pins once the new
 ///   day's overnight completes.
 @visibleForTesting
@@ -2202,9 +2198,8 @@ const int _headlineFreezeMarginSec = 60 * 60;
   required bool overnightComplete,
   required int? liveReadiness,
   required ({String day, int value})? current,
-  bool refresh = false,
 }) {
-  if (!refresh && current != null && current.day == today) return current;
+  if (current != null && current.day == today) return current; // pinned; hold
   if (overnightComplete && liveReadiness != null) {
     return (day: today, value: liveReadiness); // first complete settle → pin
   }
@@ -3084,7 +3079,6 @@ class DerivationEngine {
     Set<String> days, {
     bool force = true,
     bool waitForTurn = false,
-    bool refreshFrozenRecovery = false,
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (days.isEmpty) return 0;
@@ -3155,13 +3149,7 @@ class DerivationEngine {
           final prepared = await _prepareTargetDay(dayId);
           if (prepared != null) {
             _diag['prepared_days'] = (_diag['prepared_days'] as int) + 1;
-            await _derivePreparedDay(
-              prepared,
-              profile,
-              dataNowSec,
-              history,
-              refreshFrozenRecovery: refreshFrozenRecovery,
-            );
+            await _derivePreparedDay(prepared, profile, dataNowSec, history);
             done++;
             _diag['done_days'] = done;
           } else {
@@ -4451,7 +4439,6 @@ class DerivationEngine {
     int dataNowSec,
     _BaselineHistoryCache history, {
     bool forceFinalize = false,
-    bool refreshFrozenRecovery = false,
   }) async {
     final daySub = day.daySub;
     final sleepSub = day.sleepSub;
@@ -4966,8 +4953,8 @@ class DerivationEngine {
           load: scMap['strain_load'] as num?,
           wornMin: scMap['strain_recorded_min'] as num?,
           prevLoad: await LocalDb.metricValueOn(prev, 'strain_load'),
-          // Legacy wear counts a minute bucket even for one recorded second.
-          prevWornMin: await LocalDb.metricValueOn(prev, 'strain_recorded_min'),
+          prevWornMin: await LocalDb.metricValueOn(prev, 'strain_recorded_min') ??
+              await LocalDb.metricValueOn(prev, 'worn_min'),
         );
       }
 
@@ -5257,12 +5244,7 @@ class DerivationEngine {
       'derived ${day.date} v$kAlgoVersion '
       '(sleep=${day.sleepOffsetSec > day.sleepOnsetSec}, final=$finalized)',
     );
-    await _maybeFreezeHeadlineReadiness(
-      day,
-      dataNowSec,
-      sc('readiness'),
-      refresh: refreshFrozenRecovery,
-    );
+    await _maybeFreezeHeadlineReadiness(day, dataNowSec, sc('readiness'));
   }
 
   /// Pin today's morning readiness headline once its overnight is genuinely
@@ -5272,30 +5254,23 @@ class DerivationEngine {
   Future<void> _maybeFreezeHeadlineReadiness(
     PreparedDerivationDay day,
     int dataNowSec,
-    double? readiness, {
-    required bool refresh,
-  }) async {
+    double? readiness,
+  ) async {
     // Only today's headline is pinned. Historical/backfill + imported days never
     // reach the Today hero, and imports are immutable snapshots anyway.
     if (day.date != todayLabel()) return;
     final hasSleep = day.sleepOffsetSec > day.sleepOnsetSec;
-    if (!hasSleep && !refresh) return;
+    if (!hasSleep) return;
     final overnightComplete =
-        hasSleep && dataNowSec >= day.sleepOffsetSec + _headlineFreezeMarginSec;
+        dataNowSec >= day.sleepOffsetSec + _headlineFreezeMarginSec;
     final current = await LocalDb.frozenHeadline();
     final next = nextFrozenHeadline(
       today: day.date,
       overnightComplete: overnightComplete,
       liveReadiness: readiness?.round(),
       current: current,
-      refresh: refresh,
     );
-    if (next == null) {
-      if (refresh && current?.day == day.date) {
-        await LocalDb.deleteCursor(LocalDb.kFrozenHeadlineCursor);
-      }
-      return;
-    }
+    if (next == null) return;
     // Already pinned to this exact value → skip the redundant write.
     if (current != null &&
         current.day == next.day &&
@@ -6019,8 +5994,8 @@ class DerivationEngine {
 
   /// The strain of the WHOOP cycle still running on a day with no night of
   /// its own ([tstMin] null): this day's zone load and the day before's, on
-  /// the one formula, recorded time capped at a day. Null on a day with its
-  /// own night, or when either day's zone load or recorded time is missing.
+  /// the one formula, worn time capped at a day. Null on a day with its own
+  /// night, or when either day has no load to add.
   @visibleForTesting
   static double? cycleStrain({
     required num? tstMin,
@@ -7997,24 +7972,18 @@ class DerivationEngine {
   /// Nocturnal restlessness from sleep-window orientation change: minutes with
   /// movement, number of distinct movement bouts, longest still stretch (min).
   static Map<String, dynamic> _restlessness(Substrate s) {
-    const absent = <String, dynamic>{
-      'restless_min': null,
-      'movement_bouts': null,
-      'longest_still_min': null,
-    };
     final n = s.length;
-    if (n < 60) return absent;
-    final cadence = ana.sampleCadenceSeconds([
-      for (final second in s.tsSec) second.toDouble(),
-    ]);
-    if (cadence == null) return absent;
+    if (n < 60) {
+      return {
+        'restless_min': null,
+        'movement_bouts': null,
+        'longest_still_min': null,
+      };
+    }
     const moveDeg = 5.0;
     final byMinMove = <int, int>{}, byMinTot = <int, int>{};
     for (var i = 1; i < n; i++) {
-      // Use the cadence estimator's 2× tolerance for ordinary timing jitter.
-      // An angle change across a longer interruption is unobserved movement.
-      final elapsed = s.tsSec[i] - s.tsSec[i - 1];
-      if (elapsed <= 0 || elapsed > cadence * 2) continue;
+      // Absent accel is not stillness — see _activeMinutes.
       if (!s.accelPresentAt(i) || !s.accelPresentAt(i - 1)) continue;
       final m = s.tsSec[i] ~/ 60;
       byMinTot[m] = (byMinTot[m] ?? 0) + 1;
@@ -8029,16 +7998,16 @@ class DerivationEngine {
     // the `n < 60` gate above and then skips every second, and returning the
     // zeros below claims a perfectly still, unbroken night measured from
     // nothing. Same answer as the thin-data branch: absent.
-    if (keys.isEmpty) return absent;
+    if (keys.isEmpty) {
+      return {
+        'restless_min': null,
+        'movement_bouts': null,
+        'longest_still_min': null,
+      };
+    }
     var restless = 0, bouts = 0, longestStill = 0, curStill = 0;
     var prevMoved = false;
-    var prevMinute = keys.first - 1;
     for (final m in keys) {
-      if (m != prevMinute + 1) {
-        prevMoved = false;
-        curStill = 0;
-      }
-      prevMinute = m;
       final moved = (byMinMove[m] ?? 0) / (byMinTot[m] ?? 1) >= 0.20;
       if (moved) {
         restless++;
