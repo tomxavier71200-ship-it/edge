@@ -11,20 +11,20 @@
       "iconURL": "https://raw.githubusercontent.com/tomxavier71200-ship-it/edge/whoop-ui/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png",
       "tintColor": "#1E9BFF",
       "localizedDescription": "Local-first companion for your WHOOP band. Not affiliated with WHOOP, Inc.",
-      "size": 22080738,
+      "size": 22075016,
       "screenshotURLs": [],
-      "version": "0.10.99",
-      "versionDate": "2026-12-08T02:05:00Z",
-      "versionDescription": "Koop 0.10.99 (build 99).",
-      "downloadURL": "https://github.com/tomxavier71200-ship-it/edge/releases/download/koop-ios/koop-99.ipa",
+      "version": "0.10.100",
+      "versionDate": "2026-12-08T02:38:52Z",
+      "versionDescription": "Koop 0.10.100 (build 100).",
+      "downloadURL": "https://github.com/tomxavier71200-ship-it/edge/releases/download/koop-ios/koop-100.ipa",
       "versions": [
         {
-          "version": "0.10.99",
-          "buildVersion": "99",
-          "date": "2026-12-08T02:05:00Z",
-          "localizedDescription": "Koop 0.10.99 (build 99).",
-          "downloadURL": "https://github.com/tomxavier71200-ship-it/edge/releases/download/koop-ios/koop-99.ipa",
-          "size": 22080738,
+          "version": "0.10.100",
+          "buildVersion": "100",
+          "date": "2026-12-08T02:38:52Z",
+          "localizedDescription": "Koop 0.10.100 (build 100).",
+          "downloadURL": "https://github.com/tomxavier71200-ship-it/edge/releases/download/koop-ios/koop-100.ipa",
+          "size": 22075016,
           "minOSVersion": "15.0"
         }
       ]
