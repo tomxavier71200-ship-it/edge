@@ -30,20 +30,4 @@ void main() {
     expect(await File(path).readAsString(), contains('hello from the phone'));
     await tmp.delete(recursive: true);
   });
-
-  test('Cloud log tail reads current bytes before using the rotated file', () async {
-    final tmp = await Directory.systemTemp.createTemp('file_log_tail_');
-    addTearDown(() => tmp.delete(recursive: true));
-    final live = File('${tmp.path}/sync.log');
-    final rotated = File('${live.path}.1');
-    await rotated.writeAsBytes([1, 2, 3, 4]);
-    await live.writeAsBytes([5, 6, 7]);
-
-    expect(await FileLog.readTail(live.path, 2), [6, 7]);
-    expect(await FileLog.readTail(live.path, 5), [3, 4, 5, 6, 7]);
-    await live.delete();
-    expect(await FileLog.readTail(live.path, 2), [3, 4]);
-    await rotated.delete();
-    expect(await FileLog.readTail(live.path, 2), isEmpty);
-  });
 }

@@ -45,7 +45,6 @@ import 'whoop_calibration.dart'
     show
         calibratedRecoveryParts,
         calibratedSleepPerformance,
-        strainRecordedMinutes,
         whoopDayStrain,
         whoopStrainCurve,
         whoopStrainLoad;
@@ -1075,16 +1074,15 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
   // absent. The Banister TRIMP stays as the detail (`trimp`).
   final whoopLoad = whoopStrainLoad(strainHr, rhrForTrimp, hrMax,
       sampleDurationMin: 1 / 60);
-  final recordedMin = strainRecordedMinutes(d.dayTsSec);
   final strainMetric = !koopStrainMetric.present || whoopLoad == null
       ? koopStrainMetric
       : Metric<double>(
-          value: whoopDayStrain(load: whoopLoad, wornMin: recordedMin),
+          value: whoopDayStrain(load: whoopLoad, wornMin: wornMin.toDouble()),
           confidence: koopStrainMetric.confidence,
           tier: koopStrainMetric.tier,
-          inputs_used: const ['hr_1hz', 'resting_hr', 'max_hr', 'strain_recorded_min'],
+          inputs_used: const ['hr_1hz', 'resting_hr', 'max_hr', 'worn_min'],
           note: 'WHOOP-matched day strain: minutes in WHOOP heart-rate zones '
-              '(40/60/70/80/90 % of reserve) plus recorded band time',
+              '(40/60/70/80/90 % of reserve) plus the cost of a worn day',
         );
 
   // ── curve series for the UI ────────────────────────────────────────────────
@@ -1122,7 +1120,7 @@ Map<String, dynamic> deriveDayBundle(Map<String, dynamic> inputJson) {
           quietHrr: quietHrr,
         )
       : whoopStrainCurve([for (final i in strainSeconds) d.dayTsSec[i]],
-          strainHr, rhrForTrimp, hrMax, recordedMin,
+          strainHr, rhrForTrimp, hrMax, wornMin.toDouble(),
           sampleDurationMin: 1 / 60);
   final zoneTimeline = zoneSet == null
       ? const <Map<String, num>>[]

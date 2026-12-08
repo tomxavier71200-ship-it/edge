@@ -4,9 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/ble/ble_state.dart' show bandStatusFor;
-import 'package:openstrap_edge/data/day_label.dart' show dayLabelOf;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/locale_controller.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
@@ -16,7 +14,6 @@ import 'package:openstrap_edge/ui2/koop_page.dart';
 import 'package:openstrap_edge/ui2/streak.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart'
     show WhoopBandBadge;
-import 'package:openstrap_edge/ui2/profile/customize.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
 import 'package:openstrap_edge/ui2/profile/devices.dart';
 import 'package:openstrap_edge/ui2/profile/settings.dart';
@@ -47,14 +44,6 @@ void phone(WidgetTester t, double width) {
   addTearDown(t.view.reset);
 }
 
-List<String> _homeDays() {
-  final now = DateTime.now();
-  return [
-    dayLabelOf(now),
-    dayLabelOf(DateTime(now.year, now.month, now.day - 1)),
-  ];
-}
-
 void main() {
   setUpAll(loadAppFonts);
   tearDown(() => P.skin = Skin.carbon);
@@ -68,7 +57,6 @@ void main() {
             P.skin = Skin.whoop;
             phone(t, width);
             final selected = <String>[];
-            final days = _homeDays();
             await t.pumpWidget(
               frame(
                 HomeHeader(
@@ -88,8 +76,8 @@ void main() {
                     onTap: () {},
                   ),
                   day: DayNav(
-                    day: days.first,
-                    days: days,
+                    day: '2026-08-16',
+                    days: const ['2026-08-16', '2026-08-15'],
                     onDay: selected.add,
                   ),
                 ),
@@ -118,7 +106,7 @@ void main() {
               expect(size.height, greaterThanOrEqualTo(S.tap));
             }
             await t.tap(find.bySemanticsLabel('Previous day'));
-            expect(selected, [days.last]);
+            expect(selected, ['2026-08-15']);
           },
         );
       }
@@ -149,7 +137,6 @@ void main() {
   ) async {
     P.skin = Skin.whoop;
     phone(t, 390);
-    final days = _homeDays();
     await t.pumpWidget(
       MaterialApp(
         theme: buildTheme(
@@ -182,8 +169,8 @@ void main() {
                       onTap: () {},
                     ),
                     day: DayNav(
-                      day: days.first,
-                      days: days,
+                      day: '2026-08-16',
+                      days: const ['2026-08-16', '2026-08-15'],
                       onDay: (_) {},
                     ),
                   ),
@@ -319,75 +306,6 @@ void main() {
     );
     await t.tap(find.text('WHOOP mode'));
     expect(calls, 1);
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('iPhone Settings can change theme colors with WHOOP mode on', (
-    t,
-  ) async {
-    phone(t, 320);
-    SharedPreferences.setMockInitialValues({'ui.skin': Skin.midnight.name});
-    final oldLayout = Look.whoopLayout;
-    addTearDown(() => Look.whoopLayout = oldLayout);
-    final theme = await ThemeController.bootstrap();
-    final app = AppState.forTesting();
-    final units = UnitsController.seed(UnitSystem.metric);
-    addTearDown(theme.dispose);
-    addTearDown(app.dispose);
-    addTearDown(units.dispose);
-    await t.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider.value(value: theme),
-          ChangeNotifierProvider.value(value: app),
-          ChangeNotifierProvider.value(value: units),
-        ],
-        child: Consumer<ThemeController>(
-          builder: (_, controller, _) => MaterialApp(
-            theme: controller.darkTheme.copyWith(platform: TargetPlatform.iOS),
-            builder: (c, child) => MediaQuery(
-              data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(2)),
-              child: child!,
-            ),
-            home: const MoreSettings(),
-          ),
-        ),
-      ),
-    );
-    await t.pumpAndSettle();
-
-    final mode = find.text('WHOOP mode');
-    final themeColors = find.widgetWithText(SetRow, 'Theme colors');
-    expect(find.text('Midnight'), findsOneWidget);
-    await t.ensureVisible(mode);
-    await t.tap(mode);
-    await t.pumpAndSettle();
-    expect(theme.whoopLook, isTrue);
-    expect(find.text('Midnight'), findsOneWidget);
-
-    await Scrollable.ensureVisible(t.element(themeColors), alignment: .35);
-    await t.pumpAndSettle();
-    await t.tap(themeColors);
-    await t.pumpAndSettle();
-    expect(find.byType(CustomizeScreen), findsOneWidget);
-    final ocean = find.text('Deep blue');
-    await t.scrollUntilVisible(ocean, 140,
-        scrollable: find.byType(Scrollable).first);
-    await Scrollable.ensureVisible(t.element(ocean), alignment: .45);
-    await t.pumpAndSettle();
-    await t.tap(ocean);
-    await t.pumpAndSettle();
-    expect(theme.skin, Skin.ocean);
-    expect(theme.whoopLook, isTrue);
-
-    await t.tap(find.bySemanticsLabel('Back'));
-    await t.pumpAndSettle();
-    expect(find.text('Deep blue'), findsOneWidget);
-    expect(
-      t.widget<SetRow>(find.ancestor(of: mode, matching: find.byType(SetRow)))
-          .toggleValue,
-      isTrue,
-    );
     expect(t.takeException(), isNull);
   });
 

@@ -227,6 +227,19 @@ class DeriveScheduler {
       return;
     }
     final id = job['id']?.toString();
+    // RE-CHECK THE GATES AFTER ACQUISITION. The checks above happened before a
+    // DB round-trip, and a workout can start (or an offload/background flip can
+    // land) inside it — at which point running the pass is exactly what the
+    // gate exists to prevent. The job is already marked `running` by
+    // takeNextComputeJob, so hand it back rather than leaving it claimed.
+    if (_offloadActive || _background || _workoutHeld) {
+      if (id != null && id.isNotEmpty) {
+        await LocalDb.requeueComputeJob(id);
+      }
+      await _refreshSnapshot();
+      _arm();
+      return;
+    }
     final kind = _parseKind(job['type']?.toString());
     _running = true;
     try {
@@ -236,15 +249,6 @@ class DeriveScheduler {
         await _refreshSnapshot();
       } catch (e) {
         log('[derive-scheduler] could not refresh queue status: $e');
-      }
-      // Capture, a workout, or iOS suspension can start during either DB
-      // round trip above. Recheck after the status refresh and hand back the
-      // claimed job so the next open window can run it.
-      if (_offloadActive || _background || _workoutHeld) {
-        if (id != null && id.isNotEmpty) {
-          await LocalDb.requeueComputeJob(id);
-        }
-        return;
       }
       log('[derive-scheduler] running ${kind == DeriveJobKind.heavy ? "heavy" : "light"} pass');
       await run(kind: kind);

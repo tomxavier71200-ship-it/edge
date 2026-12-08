@@ -230,13 +230,6 @@ class SleepData {
 
   bool get hasNight => night['duration_min'] is num;
 
-  double get _recordingGap {
-    final inBed = night['in_bed_min'];
-    final gap = unobservedMin;
-    if (inBed is! num || inBed <= 0 || gap == null || !gap.isFinite) return 0;
-    return gap.clamp(0, inBed).toDouble();
-  }
-
   /// Stage samples for the painter — the segment list resampled onto a fixed
   /// number of columns so a four-hour segment and a four-minute one stay in
   /// proportion.
@@ -447,7 +440,6 @@ class SleepDetail extends StatefulWidget {
 class _SleepDetailState extends State<SleepDetail> with RevisionReload {
   SleepData? _d;
   bool _loading = true;
-  bool _readFailed = false;
   String? _day;
   bool _saving = false; // an override write + its forced re-derive is in flight
   double? _scrub; // 0..1 across the night
@@ -498,13 +490,10 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
           ? await loadRoughNight(repo, d.day!, c: mounted ? context : null)
           : null;
       if (stillNewest(#sleep, token)) {
-        setState(() =>
-            (_d = d, _rough = rough, _loading = false, _readFailed = false));
+        setState(() => (_d = d, _rough = rough, _loading = false));
       }
     } catch (_) {
-      if (stillNewest(#sleep, token)) {
-        setState(() => (_loading = false, _readFailed = true));
-      }
+      if (stillNewest(#sleep, token)) setState(() => _loading = false);
     }
   }
 
@@ -514,9 +503,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     setState(() {
       _day = day;
       _scrub = null;
-      _overrideFailed = null;
       _loading = true;
-      _readFailed = false;
     });
     _load();
   }
@@ -533,27 +520,11 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     final d = _d ?? const SleepData();
     final l = AppLocalizations.of(c);
     final title = l?.sleepDetailNavTitle ?? 'Sleep';
-    final center = dayCenter(_day ?? d.day, d.days, _goDay);
 
-    if (_loading) {
-      return detailScaffold(c, title, center: center, const [
+    if (_loading && _d == null) {
+      return detailScaffold(c, title, const [
         SizedBox(height: S.x8),
         Center(child: CircularProgressIndicator()),
-      ]);
-    }
-
-    if (_readFailed) {
-      return detailScaffold(c, title, center: center, [
-        StatusCard(
-          'Sleep could not be loaded',
-          'Try loading this night again.',
-          fix: l?.homeTryAgain ?? 'Try again',
-          icon: LucideIcons.refreshCw,
-          onFix: () {
-            setState(() => (_loading = true, _readFailed = false));
-            _load();
-          },
-        ),
       ]);
     }
 
@@ -565,7 +536,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       final rejected =
           (d.night['sleep_source'] as String?) == 'rejected' && rejectedDay != null;
       return detailScaffold(c, title, info: kInfoSleep,
-          center: center, [
+          center: dayCenter(_day ?? d.day, d.days, _goDay), [
         const SizedBox(height: S.x2),
         // A day CAN be in `availableDays` and still hold no night — the band
         // was worn through the day and off overnight. Stepping onto one of
@@ -607,11 +578,11 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     // The bar names the night (WHOOP: TODAY / YESTERDAY / the weekday) and is
     // the stepper; the ring below names the metric.
     return detailScaffold(c, title, info: kInfoSleep, coachBubble: true,
-        center: center, [
+        center: dayCenter(_day ?? d.day, d.days, _goDay), [
 
       // ── WHOOP'S SCREEN, in WHOOP's order ──
       // 0 · performance, and the four things that made it
-      ..._performance(p, d, n),
+      ..._performance(c, p, d, n),
 
       // 1 · LAST NIGHT'S SLEEP: hours with the night's heart rate, then the
       //     stages against the person's typical range
@@ -632,7 +603,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       if (!Look.whoop) ...[
         // ── KOOP'S OWN, below WHOOP's ──
         // The night itself: when it ran, in bed and watched, the hypnogram.
-        Section('The night', _nightSummary(c, p, d, n)),
+        Section('The night', _answer(c, p, d, n, dial: false)),
         const SizedBox(height: S.x3),
         _night(c, p, d, n),
         if (_scrub != null) _scrubCard(c, p, d),
@@ -676,11 +647,14 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     ]);
   }
 
-  /// The performance dial and its contributors. Each appears when its input
-  /// exists. Hours vs. needed and the composite are separate metrics.
+  /// Sleep performance as WHOOP shows it — slept over needed, in a ring — and
+  /// the contributors on a Poor / Sufficient / Optimal scale. Each row only
+  /// when its input exists: no need, no performance ring and no "hours vs
+  /// needed"; no regularity yet, no consistency row.
   ///
   /// The bands are display bands, stated in the legend, not a clinical scale.
-  List<Widget> _performance(P p, SleepData d, Map<String, dynamic> n) {
+  List<Widget> _performance(
+      BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
     final perf = _perfOf(d, n);
     final sri = d.sri;
     // `efficiency` is 0…1 on the night; the rows print whole percent.
@@ -806,12 +780,11 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       return null;
     }
     final inBed = (n['in_bed_min'] as num?)?.toDouble() ?? tst + (awake ?? 0);
-    final gap = d._recordingGap;
-    final recorded = inBed - gap;
-    if (recorded <= 0) return null;
+    if (inBed <= 0) return null;
 
-    // Efficiency uses the recorded time in bed. The saved efficiency and
-    // time asleep give the same denominator for the historical comparison.
+    // Each earlier night's time in bed is its time asleep over its efficiency
+    // — both stored per night — so every share is out of the same denominator
+    // as tonight's.
     (double, double)? typical(double? Function(
             ({double tst, double eff, double? light, double? deep, double? rem}) r)
         share) {
@@ -858,8 +831,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     ];
     return StageRangesCard(
       stages: rows,
-      inBedMin: recorded,
-      recordedOnly: gap > 0,
+      inBedMin: inBed,
       restorativeMin: deep + rem,
       restorativeUsualMin: restHist.length < kBaselineMin
           ? null
@@ -1147,7 +1119,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
           wakeEvents: d.awakenings?.round(),
           efficiency: eff == null ? null : eff * 100,
           usualEfficiency: mean(d.effHistory),
-          awakeSpans: d._recordingGap > 0 ? const [] : _awakeSpans(d, n),
+          awakeSpans: _awakeSpans(d, n),
         ),
       if (day != null && d.stress.length >= 8)
         SleepStressCard(readings: d.stress, sleep: d.sleepSpans, day: day),
@@ -1184,23 +1156,52 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     return out;
   }
 
-  /// Total sleep, the clock window, and the recorded portion of time in bed.
-  Widget _nightSummary(
-      BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
+  /// Total sleep, when it ran, and the two ratios that qualify it. Everything
+  /// here is measured; nothing is a judgement. [dial]: show the performance
+  /// dial — off where WHOOP's headline above already shows it.
+  Widget _answer(BuildContext c, P p, SleepData d, Map<String, dynamic> n,
+      {bool dial = true}) {
     final l = AppLocalizations.of(c);
     final tst = n['duration_min'] as num?;
     final eff = n['efficiency'] as num?;
     final inBed = n['in_bed_min'] as num?;
     final from = clockOfTs(n['onset_ts'] as num?);
     final to = clockOfTs(n['wake_ts'] as num?);
-    final gap = d._recordingGap;
-    final watched = inBed != null && gap > 0 ? inBed - gap : null;
+    // Wall clock minus the minutes nobody watched. `efficiency_pct` has always
+    // divided by this, so on a night with a hole the honest denominator just
+    // read as a worse night unless the screen says which window it is.
+    final unobserved = d.unobservedMin;
+    final watched = (inBed == null || unobserved == null || unobserved <= 0)
+        ? null
+        : math.max(0, inBed - unobserved);
+    // The stored composite and the need assigned to THIS night. Never divide
+    // a historical night by the latest Sleep Coach recommendation.
+    final need = d.nightNeed.value;
+    final perf = dial ? _perfOf(d, n)?.round() : null;
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(hm(tst), style: F.n48.copyWith(color: p.ink)),
-        const SizedBox(height: S.x1),
-        Text(l?.sleepDetailTotalSleep ?? 'Total sleep',
-            style: F.cap.copyWith(color: p.ink3)),
+        if (perf != null) ...[
+          // One dial: the stored Sleep Performance composite.
+          Center(
+            child: HeroDial(
+              value: perf / 100,
+              color: C.sleep,
+              number: (t) => '${(perf * t).round()}%',
+              label: 'Sleep performance',
+            ),
+          ),
+          const SizedBox(height: S.x3),
+          Center(
+            child: Text('${hm(tst)} asleep of ${hm(need)} needed',
+                textAlign: TextAlign.center,
+                style: F.body.copyWith(color: p.ink2)),
+          ),
+        ] else ...[
+          Text(hm(tst), style: F.n48.copyWith(color: p.ink)),
+          const SizedBox(height: S.x1),
+          Text(l?.sleepDetailTotalSleep ?? 'Total sleep',
+              style: F.cap.copyWith(color: p.ink3)),
+        ],
         if (from.isNotEmpty && to.isNotEmpty) ...[
           const SizedBox(height: S.x4),
           Row(children: [
@@ -1264,6 +1265,9 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     return [
       const SizedBox(height: S.x2),
       TextButton(
+        // `_loading` too: `_goDay` swaps `_day` and keeps the old `_d` on
+        // screen until `_load()` resolves, so a tap in that window would
+        // open naps for the day you just navigated away from.
         onPressed:
             _saving || _loading ? null : () => go(c, NapsScreen(day: day)),
         child: Text(l?.sleepDetailEditNaps ?? 'Naps'),

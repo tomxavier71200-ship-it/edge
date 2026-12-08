@@ -293,7 +293,10 @@ class Surface extends StatelessWidget {
         padding: pad ?? EdgeInsets.all(Look.compact ? S.x3 : S.x4),
         decoration: BoxDecoration(
           color: color ?? p.card,
-          gradient: p.usesWhoopPalette && color == null ? kWhoopCardGlow : null,
+          // WHOOP mode: WHOOP's card is not flat — it glows lighter at its
+          // upper middle (#2B2F33) and falls off to the edges (#1A1E21),
+          // measured across its contributor card.
+          gradient: Look.whoop && color == null ? kWhoopCardGlow : null,
           // WHOOP's rounder raised card. The hairline only on the black Onyx
           // page, where a card has nothing else to separate it.
           borderRadius: R.rLg,
@@ -1049,43 +1052,42 @@ class StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
-    final message = [what, why, fix].where((part) => part.isNotEmpty).join('. ');
     return Surface(
       elevation: 0,
       color: p.card2,
       onTap: onFix,
-      semanticLabel: message,
-      // The card owns the full message and the only action. Reading its
-      // visible text as descendants repeats the same status in VoiceOver.
-      child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                leading ?? Icon(icon, size: 16, color: p.ink3),
-                const SizedBox(width: S.x2),
-                Expanded(
-                  child: Text(
-                    what,
-                    style: F.body.copyWith(
-                      color: p.ink2,
-                      fontWeight: FontWeight.w600,
-                    ),
+      semanticLabel: '$what. $why. $fix'.trim(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              leading ?? Icon(icon, size: 16, color: p.ink3),
+              const SizedBox(width: S.x2),
+              Expanded(
+                child: Text(
+                  what,
+                  style: F.body.copyWith(
+                    color: p.ink2,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
-            if (why.isNotEmpty) ...[
-              const SizedBox(height: S.x2),
-              Text(why, style: F.cap.copyWith(color: p.ink3, height: 1.5)),
+              ),
             ],
-            if (fix.isNotEmpty) ...[
-              const SizedBox(height: S.x3),
-              _Cta(fix, p.on(C.blue), arrow: onFix != null),
-            ],
+          ),
+          // A card may be a title and an action with no body. That is the
+          // minimal-text ideal, not a broken card — what it must never be is a
+          // title alone, which is why `fix` and `why` cannot both be empty at
+          // the call sites that matter.
+          if (why.isNotEmpty) ...[
+            const SizedBox(height: S.x2),
+            Text(why, style: F.cap.copyWith(color: p.ink3, height: 1.5)),
           ],
-        ),
+          if (fix.isNotEmpty) ...[
+            const SizedBox(height: S.x3),
+            _Cta(fix, p.on(C.blue), arrow: onFix != null),
+          ],
+        ],
       ),
     );
   }

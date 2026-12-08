@@ -8,7 +8,6 @@
 // the person's Drive. Everything lives in one visible folder, "Koop", so the
 // person can see the backup, download it, or delete it from Drive themselves.
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -55,14 +54,10 @@ class DriveFile {
 class DriveException implements Exception {
   final int status;
   final String body;
-  final bool incompleteUpload;
-  const DriveException(this.status, this.body, {this.incompleteUpload = false});
+  const DriveException(this.status, this.body);
 
   /// 401: the token is stale or was revoked — sign in again, not retry.
   bool get unauthorized => status == 401;
-
-  bool get retryable => incompleteUpload || status == 429 ||
-      (status >= 500 && status < 600);
 
   @override
   String toString() => 'Google Drive error $status: $body';
@@ -70,21 +65,14 @@ class DriveException implements Exception {
 
 class _FileUploadRequest extends http.BaseRequest {
   final File file;
-  final int? offset;
-
-  _FileUploadRequest(Uri url, this.file, int length, {this.offset})
-      : super('PUT', url) {
-    final start = offset ?? 0;
-    contentLength = length - start;
-    if (offset != null && length > 0) {
-      headers['Content-Range'] = 'bytes $start-${length - 1}/$length';
-    }
+  _FileUploadRequest(Uri url, this.file, int length) : super('PUT', url) {
+    contentLength = length;
   }
 
   @override
   http.ByteStream finalize() {
     super.finalize();
-    return http.ByteStream(file.openRead(offset));
+    return http.ByteStream(file.openRead());
   }
 }
 
@@ -237,8 +225,9 @@ class DriveApi {
 
   /// Upload [src] as [kDriveFileName] in [parent], REPLACING the existing copy
   /// when there is one ([existingId]) — so the folder holds one backup, not a
-  /// pile. Streams from disk, then asks the same upload session which bytes
-  /// landed if the connection drops. Resuming doesn't send those bytes again.
+  /// pile. Resumable protocol: a session is opened with the metadata, then the
+  /// bytes are STREAMED from disk in one PUT. The file is the whole database;
+  /// it is never read into memory.
   Future<DriveFile> upload(File src, String parent,
       {String? existingId, String name = kDriveFileName,
       String contentType = 'application/octet-stream',
@@ -266,45 +255,10 @@ class DriveApi {
     final session = opened.headers['location'];
     if (session == null) throw DriveException(opened.statusCode, 'no upload session');
 
-    final sessionUri = Uri.parse(session);
-    final elapsed = Stopwatch()..start();
-    Future<http.Response> send(http.BaseRequest request, Duration limit) {
-      final left = kDriveTransferTimeout - elapsed.elapsed;
-      if (left <= Duration.zero) throw TimeoutException('Drive upload timed out');
-      // Drive uses HTTP 308 to report progress within this upload session.
-      request.followRedirects = false;
-      return _c.send(request).then(http.Response.fromStream)
-          .timeout(left < limit ? left : limit);
-    }
-
-    http.Response? r;
-    try {
-      r = await send(_FileUploadRequest(sessionUri, src, len),
-          kDriveTransferTimeout);
-    } catch (e) {
-      // A timeout can leave the PUT in flight, so never start a second PUT
-      // for that session after a local timeout. The caller handles that retry.
-      if (e is! SocketException && e is! http.ClientException) rethrow;
-    }
-    if (r == null || (r.statusCode >= 500 && r.statusCode < 600)) {
-      final probe = http.Request('PUT', sessionUri)
-        ..headers['Content-Range'] = 'bytes */$len';
-      r = await send(probe, kDriveCallTimeout);
-    }
-    if (r.statusCode == 308) {
-      final range = r.headers['range'];
-      final matched = RegExp(r'^bytes=0-(\d+)$').firstMatch(range ?? '');
-      final end = range == null ? -1 : int.tryParse(matched?.group(1) ?? '');
-      if (end == null || (range != null && end >= len - 1)) {
-        throw const DriveException(308, 'Invalid accepted byte range',
-            incompleteUpload: true);
-      }
-      r = await send(_FileUploadRequest(sessionUri, src, len, offset: end + 1),
-          kDriveTransferTimeout);
-    }
-    if (r.statusCode == 308 || r.statusCode == 404 || r.statusCode == 410) {
-      throw DriveException(r.statusCode, r.body, incompleteUpload: true);
-    }
+    final put = _FileUploadRequest(Uri.parse(session), src, len);
+    final r = await _c.send(put)
+        .then(http.Response.fromStream)
+        .timeout(kDriveTransferTimeout);
     _check(r, r.body);
     final f = jsonDecode(r.body) as Map;
     return DriveFile(

@@ -493,10 +493,8 @@ class CloudSync extends ChangeNotifier {
     } on DriveException catch (e) {
       return _fail(e.unauthorized
           ? 'Google sign-in expired. Tap Sync now to sign in again.'
-          : e.incompleteUpload
-              ? 'Google Drive did not finish the upload. Tap Sync now to retry.'
-              : 'Google Drive refused the request (${e.status}).',
-          retryable: e.retryable);
+          : 'Google Drive refused the request (${e.status}).',
+          retryable: e.status == 429 || (e.status >= 500 && e.status < 600));
     } on TimeoutException {
       return _fail('Google Drive did not answer.', retryable: true);
     } on SocketException {
@@ -651,15 +649,15 @@ class CloudSync extends ChangeNotifier {
         '${sent.prepareStepsMs.entries.map((entry) => '${entry.key}=${entry.value}').join(' ')}',
       ),
     );
-    Prefs.setInt(kCloudLastUpKey, DateTime.now().millisecondsSinceEpoch);
-    if (gen == _dirtyGen) Prefs.setBool(kCloudDirtyKey, false);
-    Prefs.setString(kCloudUpMarkKey, mark);
-    rememberCloudCopy(sent);
     try {
       await _uploadLog(api, folder, pass);
     } catch (e) {
       debugPrint('[cloud] log upload skipped: $e');
     }
+    Prefs.setInt(kCloudLastUpKey, DateTime.now().millisecondsSinceEpoch);
+    if (gen == _dirtyGen) Prefs.setBool(kCloudDirtyKey, false);
+    Prefs.setString(kCloudUpMarkKey, mark);
+    rememberCloudCopy(sent);
     return CloudOutcome(
       true,
       sent.mode == 'delta'
@@ -683,12 +681,17 @@ class CloudSync extends ChangeNotifier {
     final plain = File('${tmp.path}/koop-log-$stamp.gz');
     final enc = File('${tmp.path}/koop-log-$stamp.kbak');
     try {
-      final tail = await FileLog.readTail(path, kCloudLogBytes);
-      if (tail.isEmpty) return;
-      await Isolate.run(() async {
-        await plain.writeAsBytes(gzip.encode(tail));
-        await encryptBackupFile(plain, enc, pass);
-      });
+      final parts = <List<int>>[];
+      for (final f in [File('$path.1'), File(path)]) {
+        if (await f.exists()) parts.add(await f.readAsBytes());
+      }
+      final all = parts.expand((b) => b).toList();
+      if (all.isEmpty) return;
+      final tail = all.length > kCloudLogBytes
+          ? all.sublist(all.length - kCloudLogBytes)
+          : all;
+      await plain.writeAsBytes(gzip.encode(tail));
+      await Isolate.run(() => encryptBackupFile(plain, enc, pass));
       final existing = await api.find(kDriveLogName, parent: folder);
       await api.upload(enc, folder, existingId: existing?.id, name: kDriveLogName);
     } finally {

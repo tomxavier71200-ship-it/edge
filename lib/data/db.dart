@@ -1180,10 +1180,10 @@ class LocalDb {
     await _createCycleSymptom(db);
     await _ensureSessionSchema(db);
     await _ensureSyncStateSchema(db);
+    await _ensureCloudChangeTracking(db);
     await _createWorkoutSuggestions(db);
     await _createSleepOverride(db);
     await _createSleepNap(db);
-    await _ensureCloudChangeTracking(db);
     await _createWorkoutRoute(db);
     await _ensureWorkoutRouteSpeed(db);
     await _createWorkoutSplit(db);
@@ -8623,10 +8623,8 @@ class LocalDb {
     await db.transaction((txn) async {
       for (final r in rows) {
         final t = r['name'];
-        if (t is String && t != 'sync_cursor') deleted += await txn.delete(t);
+        if (t is String) deleted += await txn.delete(t);
       }
-      // Other table deletes can advance the Cloud revision in this table.
-      deleted += await txn.delete('sync_cursor');
     });
     return deleted;
   }
@@ -9120,8 +9118,7 @@ class LocalDb {
                 // This is a local mutation counter, not a portable band cursor.
                 if (t == 'sync_cursor' &&
                     (row['name'] == _cloudWorkoutRevision ||
-                        row['name'] == _cloudAnalysisRevision ||
-                        row['name'] == _cloudManualRevision)) {
+                        row['name'] == _cloudAnalysisRevision)) {
                   continue;
                 }
                 if (t == 'sessions') {
@@ -9761,7 +9758,6 @@ class LocalDb {
 
   static const _cloudWorkoutRevision = 'cloud_workout_revision';
   static const _cloudAnalysisRevision = 'cloud_analysis_revision';
-  static const _cloudManualRevision = 'cloud_manual_revision';
 
   static List<String> _cloudRevisionWrites(String key) => [
     'UPDATE sync_cursor SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) '
@@ -9776,13 +9772,6 @@ class LocalDb {
       'sessions': _cloudWorkoutRevision,
       'day_result': _cloudAnalysisRevision,
       'workout_suggestions': _cloudAnalysisRevision,
-      'journal': _cloudManualRevision,
-      'journal_metric': _cloudManualRevision,
-      'journal_field_def': _cloudManualRevision,
-      'lab_result': _cloudManualRevision,
-      'lab_marker_def': _cloudManualRevision,
-      'sleep_override': _cloudManualRevision,
-      'sleep_nap': _cloudManualRevision,
     };
     for (final table in tables.entries) {
       for (final event in ['INSERT', 'UPDATE', 'DELETE']) {
@@ -9796,9 +9785,8 @@ class LocalDb {
     }
   }
 
-  /// Cloud's change mark covers band rows, workouts, published analysis and
-  /// edits to journal entries, labs, and sleep windows. Each revision advances
-  /// in the same transaction as its data.
+  /// Cloud's change mark covers band rows, workouts and published analysis.
+  /// The revisions advance in the same transaction as their data.
   static Future<String> cloudDataMark() async {
     final db = await instance;
     final row = (await db.rawQuery('''
@@ -9806,16 +9794,10 @@ class LocalDb {
              (SELECT value FROM sync_cursor
               WHERE name = ?) AS workout_mark,
              (SELECT value FROM sync_cursor
-              WHERE name = ?) AS analysis_mark,
-             (SELECT value FROM sync_cursor
-              WHERE name = ?) AS manual_mark
-    ''', [
-      _cloudWorkoutRevision, _cloudAnalysisRevision, _cloudManualRevision,
-    ])).single;
-    // The extra field also schedules a fresh backup once on upgrade for edits
-    // that predate change tracking.
+              WHERE name = ?) AS analysis_mark
+    ''', [_cloudWorkoutRevision, _cloudAnalysisRevision])).single;
     return '${row['raw_mark'] ?? 0}:${row['workout_mark'] ?? 0}:'
-        '${row['analysis_mark'] ?? 0}:${row['manual_mark'] ?? 0}';
+        '${row['analysis_mark'] ?? 0}';
   }
 
   /// The FROZEN personal movement floor (g, dynAmp units) + when it was frozen.

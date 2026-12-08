@@ -115,13 +115,11 @@ class WeekTrendCard extends StatelessWidget {
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(width: 10, height: 10, color: col),
                     const SizedBox(width: S.x2),
-                    Flexible(
-                      child: Text(name.toUpperCase(),
-                          style: F.over.copyWith(
-                              color: p.ink,
-                              letterSpacing: 1.4,
-                              fontWeight: FontWeight.w700)),
-                    ),
+                    Text(name.toUpperCase(),
+                        style: F.over.copyWith(
+                            color: p.ink,
+                            letterSpacing: 1.4,
+                            fontWeight: FontWeight.w700)),
                   ]),
               ],
             ),
@@ -513,7 +511,9 @@ enum Band3 { poor, sufficient, optimal }
 Color band3Color(P p, Band3 b) => switch (b) {
       Band3.poor => p.on(C.orange),
       Band3.sufficient => p.ink3,
-      Band3.optimal => p.usesWhoopPalette ? kWhoopOptimal : p.on(C.green),
+      // WHOOP mode: WHOOP's Optimal is its own teal-green (#00F09E off the
+      // sleep legend), not the recovery green.
+      Band3.optimal => Look.whoop ? kWhoopOptimal : p.on(C.green),
     };
 
 /// A contributor on the three-step scale: name, three segments with its own

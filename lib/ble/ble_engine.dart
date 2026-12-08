@@ -1661,11 +1661,6 @@ class BleEngine {
   @visibleForTesting
   Future<bool> Function(Uint8List frame)? debugWriteHook;
 
-  /// Inject the optional manual-sync ledger write in tests. Diagnostics may be
-  /// delayed behind SQLite work; that must never delay the radio request.
-  @visibleForTesting
-  Future<void> Function()? debugManualSyncLedgerWrite;
-
   /// Stand up a connected-looking link with no radio behind it, so the flows
   /// that decide WHETHER to ask the strap for history — the clock gate, the
   /// backfill floor, the offload-active guard — can be driven end to end.
@@ -7161,28 +7156,18 @@ class BleEngine {
   /// window backfilled from flash. Stays in `listening` — no mode change.
   Future<bool> requestHistorySync() async {
     _historyRequests++;
-    final requestCount = _historyRequests;
-    final writeLedger = debugManualSyncLedgerWrite;
-    // The local sync ledger is diagnostic state, not a radio prerequisite.
-    // SQLite can be queued behind a large derive/commit; awaiting it here left
-    // a healthy BLE link showing as connected while no request had reached
-    // the band. Keep the durable trace best-effort and let the actual backfill
-    // path own whether the band was asked to send data.
-    unawaited(_bestEffortLedgerWrite(
-      writeLedger ??
-          () => LocalDb.upsertSyncLedgerEntry(
-                status: 'requested',
-                metaPatch: {
-                  'request_reason': 'manual',
-                  'request_refresh_range': true,
-                  'request_sent_at': DateTime.now().millisecondsSinceEpoch,
-                  'history_requests': requestCount,
-                  'history_completions': _historyCompletions,
-                  'strap_history_oldest_ts': _strapHistoryOldestTs,
-                  'strap_history_newest_ts': _strapHistoryNewestTs,
-                },
-              ),
-    ));
+    await LocalDb.upsertSyncLedgerEntry(
+      status: 'requested',
+      metaPatch: {
+        'request_reason': 'manual',
+        'request_refresh_range': true,
+        'request_sent_at': DateTime.now().millisecondsSinceEpoch,
+        'history_requests': _historyRequests,
+        'history_completions': _historyCompletions,
+        'strap_history_oldest_ts': _strapHistoryOldestTs,
+        'strap_history_newest_ts': _strapHistoryNewestTs,
+      },
+    );
     return _triggerBackfill(BackfillTrigger.manual);
   }
 

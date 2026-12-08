@@ -167,10 +167,10 @@ enum Skin {
   ocean('Deep blue', [0xFF0F2031, 0xFF182C40, 0xFF1F3550, 0xFF2A4260, 0xFF2C4563, 0xFF173450, 0xFF07121D]),
   // WHOOP's own, sampled from the owner's WHOOP screenshots (2026-10-10): the
   // page fades from #242F34 at the top to #0E1313 at the bottom, cards a step
-  // lighter (#262A2D), rows inside them #31373C.
+  // lighter (#262A2D), rows inside them #31373C. The "WHOOP look" switch.
   // Re-measured 2026-10-26 down the page edge: #242F34 at the top, #14181B
   // halfway, #0E1313 at the foot — the fade is steep, hence a middle stop
-  // (bg) for this palette. Cards #2B2F33 at their brightest (kWhoopCardGlow).
+  // (bg) in WHOOP mode. Cards #2B2F33 at their brightest (kWhoopCardGlow).
   whoop('WHOOP', [0xFF14181B, 0xFF2B2F33, 0xFF31373C, 0xFF3A3F44, 0xFF3B4046, 0xFF242F34, 0xFF0E1313]);
 
   final String label;
@@ -214,13 +214,11 @@ const kWhoopGlow = RadialGradient(
   stops: [0, .5, 1],
 );
 
-/// The WHOOP palette uses three stops because its fade falls steeply.
+/// The page fade, WHOOP mode: three stops, as WHOOP's falls steeply.
 LinearGradient pageFade(P p) => LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: p.usesWhoopPalette
-          ? [p.bgTop, p.bg, p.bgBottom]
-          : [p.bgTop, p.bgBottom],
+      colors: Look.whoop ? [p.bgTop, p.bg, p.bgBottom] : [p.bgTop, p.bgBottom],
     );
 
 final kWhoopInk = <Color, Color>{
@@ -249,18 +247,17 @@ class Look {
   /// Multiplies the system text size; 0.85–1.3.
   static double textScale = 1.0;
 
-  /// Bumped on every layout or appearance change.
+  /// Bumped on every Customize change (look, skin or accent).
   static int rev = 0;
 
   static double ringStroke(double classic) =>
       ring == RingStyle.thin ? classic * .8 : classic;
   static bool get glow => ring == RingStyle.glow;
 
-  /// Profile → Settings → WHOOP mode controls the layout. The controller
-  /// resolves it before the app starts. Standalone previews without a
-  /// controller can still select the matching skin to preview both at once.
-  static bool? whoopLayout;
-  static bool get whoop => whoopLayout ?? P.skin == Skin.whoop;
+  /// Profile → Settings → WHOOP mode: WHOOP's surfaces AND its layout (the
+  /// three-tab bar with the coach disc, WHOOP's Health tab, thick dials).
+  /// Off is Koop's own layout, untouched.
+  static bool get whoop => P.skin == Skin.whoop;
 }
 
 /// A ThemeData extension whose only job is to differ when [Look] changes, so
@@ -305,8 +302,6 @@ class P {
 
   Color _s(int i) => Color(skin.argb[i]);
 
-  bool get usesWhoopPalette => dark && skin == Skin.whoop;
-
   // Dark is a cool slate by default, not black: a soft top-to-bottom fade
   // behind lighter cards, so the cards read as raised without borders.
   Color get bg => dark ? _s(0) : C.n50;
@@ -349,8 +344,9 @@ class P {
   /// solver only ever nudges toward the page ink, so clearing the second
   /// surface cannot un-clear the first.
   Color on(Color accent) {
-    // The WHOOP palette uses its existing score colors on its dark cards.
-    if (usesWhoopPalette) {
+    // WHOOP mode: WHOOP's own score colours, exactly as measured off its
+    // screens, unnudged — WHOOP draws them bright on its dark cards.
+    if (Look.whoop) {
       if (kWhoopInk[accent] case final w?) return w;
     }
     final toward = dark ? ink : C.n900;

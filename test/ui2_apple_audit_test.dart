@@ -161,37 +161,6 @@ void main() {
     expect(calls, 2);
   });
 
-  testWidgets('status cards say their message once and expose the retry', (
-    t,
-  ) async {
-    phone(t);
-    final handle = t.ensureSemantics();
-    try {
-      var retries = 0;
-      await t.pumpWidget(frame(StatusCard(
-        'Band sync interrupted',
-        'Reconnect to continue',
-        fix: 'Try again',
-        onFix: () => retries++,
-      )));
-
-      const message = 'Band sync interrupted. Reconnect to continue. Try again';
-      final node = t.getSemantics(find.byType(StatusCard));
-      expect(node.label, message);
-      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
-      t.renderObject(find.byType(StatusCard)).owner!.semanticsOwner!
-          .performAction(node.id, SemanticsAction.tap);
-      expect(retries, 1);
-
-      await t.pumpWidget(frame(const StatusCard('Syncing your data', '')));
-      final progress = t.getSemantics(find.byType(StatusCard));
-      expect(progress.label, 'Syncing your data');
-      expect(progress.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
-    } finally {
-      handle.dispose();
-    }
-  });
-
   testWidgets('screen title and info action remain balanced on iPhone', (
     t,
   ) async {

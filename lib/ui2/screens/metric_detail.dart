@@ -2066,7 +2066,7 @@ class DayNav extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: S.x3),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(day == todayLabel() || date.isEmpty ? word : date,
+                  child: Text(newer == null ? 'TODAY' : date,
                       maxLines: 1,
                       style: F.label.copyWith(
                           color: p.ink,

@@ -1052,9 +1052,10 @@ bool _isNextDay(String a, String b) {
   return db.difference(da).inDays == 1;
 }
 
-/// Reconstruct sleep and wear masks on a 1440-epoch clock grid, then run the
-/// Phillips SRI. An explicitly unobserved sleep segment masks that minute even
-/// when the wear ledger says the band was on the wrist.
+/// Reconstruct a per-minute asleep series for each day on a 1440-epoch grid from
+/// the day's hypnogram (stage != 'wake' within [onset,wake] => asleep; minutes
+/// with no hypnogram coverage => valid=false), concatenate across days, then run
+/// the true Phillips SRI. If too few covered days, the package returns absent.
 /// Nights the sleep-consistency index needs — WHOOP shows none before four.
 const int kSriMinNights = 4;
 
@@ -1080,7 +1081,6 @@ ana.Metric<ana.SriResult> _crossDaySri(List<Map<String, dynamic>> days) {
     // Fresh blank day grid (all wake, all invalid until covered).
     final asleep = List<bool>.filled(epochsPerDay, false);
     final cov = List<bool>.filled(epochsPerDay, false);
-    final missing = List<bool>.filled(epochsPerDay, false);
 
     // EVERY WORN MINUTE IS OBSERVED, AWAKE UNLESS A SLEEP SEGMENT SAYS
     // OTHERWISE. Covering only the hypnogram's own minutes made the index
@@ -1105,23 +1105,33 @@ ana.Metric<ana.SriResult> _crossDaySri(List<Map<String, dynamic>> days) {
         if (seg is! Map) continue;
         final start = (seg['start'] as num?)?.toDouble();
         final end = (seg['end'] as num?)?.toDouble();
-        if (start == null || end == null || end <= start) continue;
-        switch (seg['stage']) {
-          case 'light' || 'deep' || 'rem' || 'nrem':
-            mark(cov, start, end);
-            mark(asleep, start, end);
-          case 'wake' || 'awake':
-            mark(cov, start, end);
-          default:
-            mark(missing, start, end);
+        final stage = seg['stage'] as String?;
+        if (start == null || end == null) continue;
+        // Segment bounds are epoch SECONDS; map to clock-minute-of-day [0,1440).
+        // this was using `start % 86400` directly, which is the UTC
+        // time-of-day, not the user's wall clock - the exact mistake
+        // _localTodMin (right here in this same file, used correctly at
+        // line ~100) already exists to avoid.
+        final startMin = _localTodMin(start.round()).floor();
+        // end is exclusive of the segment's trailing edge; cover [start,end).
+        final endMinRaw = _localTodMin(end.round()).ceil();
+        // WRAP, don't clamp. Both bounds are clock-minutes-of-day in [0,1440),
+        // so a segment crossing local midnight reads e.g. start=1430,
+        // end=20 — and the old `for (m = startMin; m < endMin; m++)` simply
+        // never executed, silently DROPPING that segment (the comment claimed
+        // it "clamps into grid"; it didn't). Every night has exactly one such
+        // segment, so sleep-regularity was always computed with a hole at the
+        // boundary. Unwrap the end past 1440 and write back modulo the grid.
+        // `endMinRaw == startMin` stays a genuinely empty (sub-minute) segment.
+        final endMin =
+            endMinRaw < startMin ? endMinRaw + epochsPerDay : endMinRaw;
+        final span = math.min(endMin - startMin, epochsPerDay);
+        final asleepSeg = stage != null && stage != 'wake';
+        for (var k = 0; k < span; k++) {
+          final m = (startMin + k) % epochsPerDay;
+          cov[m] = true;
+          if (asleepSeg) asleep[m] = true;
         }
-      }
-    }
-    // Missing stages override coarse wear and any rounded stage boundary.
-    for (var minute = 0; minute < epochsPerDay; minute++) {
-      if (missing[minute]) {
-        cov[minute] = false;
-        asleep[minute] = false;
       }
     }
     if (asleep.contains(true)) nights++;
@@ -1139,8 +1149,18 @@ ana.Metric<ana.SriResult> _crossDaySri(List<Map<String, dynamic>> days) {
     );
   }
 
-  // SLP-08 needs four hours of clock-aligned overlap to report a pair. This
-  // also works for older records with hypnograms but no daytime wear ledger.
+  // SLP-08's per-pair floor. The analytics default is half a clock day (720
+  // minutes), which is right for a grid built from continuous actigraphy and
+  // UNREACHABLE on this one: `cov` is only set inside a hypnogram segment, so
+  // an ordinary 8 h night marks 480 minutes and a pair — which needs the minute
+  // observed on BOTH days — tops out around that. Left at the default the pairs
+  // list is empty for every user forever, which reads as "no irregular nights"
+  // rather than as a floor nobody can clear.
+  //
+  // 240 is four hours of clock-aligned overlap on both nights. It still throws
+  // out the half-unobserved weekend the floor exists for, and it does NOT move
+  // the published SRI: every accepted epoch counts toward the total whether or
+  // not its pair is emitted.
   return ana.phillipsSri(sleepWake, epochsPerDay,
       valid: valid, minPairCases: 240);
 }

@@ -95,7 +95,6 @@ typedef StageShare = ({
 class StageRangesCard extends StatelessWidget {
   final List<StageShare> stages;
   final double inBedMin;
-  final bool recordedOnly;
   final double? restorativeMin, restorativeUsualMin;
   final String note;
 
@@ -104,7 +103,6 @@ class StageRangesCard extends StatelessWidget {
     required this.stages,
     required this.inBedMin,
     required this.note,
-    this.recordedOnly = false,
     this.restorativeMin,
     this.restorativeUsualMin,
   });
@@ -199,7 +197,7 @@ class StageRangesCard extends StatelessWidget {
                         fontWeight: FontWeight.w700)),
               ]),
             Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: S.x3, children: [
-              Text(recordedOnly ? 'RECORDED TIME IN BED' : 'TIME IN BED',
+              Text('TIME IN BED',
                   style: F.over.copyWith(
                       color: p.ink2,
                       letterSpacing: 1.4,
@@ -640,19 +638,6 @@ class AsleepAwakeCard extends StatelessWidget {
     final total = asleepMin + awakeMin;
     final f = total <= 0 ? 0.0 : asleepMin / total;
     final e = efficiency;
-    final labelStyle = F.over.copyWith(color: p.ink2, letterSpacing: 1.4);
-    Widget detail(String label, String value, TextStyle style) {
-      final name = Text(label, style: style);
-      final amount = Text(value, style: F.n24.copyWith(color: p.ink));
-      if (bigText(c)) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [name, const SizedBox(height: S.x1), amount],
-        );
-      }
-      return Row(children: [Expanded(child: name), amount]);
-    }
-
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_title('Sleep efficiency'), style: _titleStyle(p)),
@@ -666,7 +651,10 @@ class AsleepAwakeCard extends StatelessWidget {
               higherBetter: true),
         ],
         const SizedBox(height: S.x4),
-        detail('ASLEEP', _hm(asleepMin), labelStyle),
+        Row(children: [
+          Expanded(child: Text('ASLEEP', style: F.over.copyWith(color: p.ink2, letterSpacing: 1.4))),
+          Text(_hm(asleepMin), style: F.n24.copyWith(color: p.ink)),
+        ]),
         const SizedBox(height: S.x2),
         if (awakeSpans.isNotEmpty)
           SizedBox(
@@ -692,16 +680,19 @@ class AsleepAwakeCard extends StatelessWidget {
             ),
           ),
         const SizedBox(height: S.x2),
-        detail('AWAKE', _hm(awakeMin), labelStyle),
+        Row(children: [
+          Expanded(child: Text('AWAKE', style: F.over.copyWith(color: p.ink2, letterSpacing: 1.4))),
+          Text(_hm(awakeMin), style: F.n24.copyWith(color: p.ink)),
+        ]),
         if (wakeEvents != null) ...[
           const SizedBox(height: S.x3),
           Divider(color: p.line, height: 1),
           const SizedBox(height: S.x3),
-          detail(
-            'WAKE EVENTS',
-            '$wakeEvents',
-            labelStyle.copyWith(color: p.ink, fontWeight: FontWeight.w700),
-          ),
+          Row(children: [
+            Expanded(child: Text('WAKE EVENTS', style: F.over.copyWith(
+                    color: p.ink, letterSpacing: 1.4, fontWeight: FontWeight.w700))),
+            Text('$wakeEvents', style: F.n24.copyWith(color: p.ink)),
+          ]),
         ],
       ]),
     );

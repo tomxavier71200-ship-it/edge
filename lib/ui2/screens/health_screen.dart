@@ -970,9 +970,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
         Expanded(child: list),
       ]);
     }
-    if (ios || !Look.whoop || _tab != 0 || !P.of(c).usesWhoopPalette) {
-      return list;
-    }
+    if (ios || !Look.whoop || _tab != 0) return list;
     return Stack(children: [
       const Positioned(
           top: 0, left: 0, right: 0, height: 420, child: _WhoopGlow()),

@@ -36,7 +36,6 @@ import '../../theme/theme_controller.dart';
 import '../ui2.dart';
 import 'alarm.dart';
 import 'band_notifications.dart';
-import 'customize.dart';
 import 'data.dart';
 import 'gallery.dart';
 import 'gestures.dart';
@@ -158,8 +157,6 @@ class _MoreSettingsState extends State<MoreSettings> {
       onGallery: () => goto(c, const GalleryScreen()),
       units: units.system.label,
       appearance: theme.choice.label,
-      themeColors: theme.skin.label,
-      onCustomizeTheme: () => goto(c, const CustomizeScreen()),
       whoopLook: theme.whoopLook,
       onToggleWhoopLook: () => theme.setWhoopLook(!theme.whoopLook),
       cycleTracking: app.cycleTrackingEnabled,
@@ -488,8 +485,6 @@ Future<void> _confirmReset(BuildContext c, AppState app) async {
 
 class MoreSettingsView extends StatelessWidget {
   final String units, appearance;
-  final String? themeColors;
-  final VoidCallback? onCustomizeTheme;
 
   /// Profile → Settings → App style → WHOOP mode (ThemeController.setWhoopLook).
   final bool whoopLook;
@@ -559,8 +554,6 @@ class MoreSettingsView extends StatelessWidget {
     super.key,
     this.units = 'Metric',
     this.appearance = 'System',
-    this.themeColors,
-    this.onCustomizeTheme,
     this.whoopLook = false,
     this.onToggleWhoopLook,
     this.appIcon,
@@ -612,11 +605,8 @@ class MoreSettingsView extends StatelessWidget {
     final on = l?.stateOn ?? 'On';
     final koopLayout = KoopPageBody.usesLargeTitle(c);
     final appStyle = settingsGroup(c, 'App style', [
-      if (onCustomizeTheme != null)
-        SetRow(LucideIcons.palette, C.blue, 'Theme colors',
-            sub: themeColors ?? '', onTap: onCustomizeTheme),
-      SetRow.toggle(LucideIcons.layoutGrid, C.blue, 'WHOOP mode',
-          sub: 'Use WHOOP tabs and score layouts with any theme',
+      SetRow.toggle(LucideIcons.palette, C.blue, 'WHOOP mode',
+          sub: 'Change the tabs, dials and colours on your dashboard',
           value: whoopLook,
           onTap: onToggleWhoopLook),
     ]);
@@ -625,8 +615,7 @@ class MoreSettingsView extends StatelessWidget {
       body: KoopPageBody(
         title: l?.settingsNavTitle ?? 'Settings',
         children: [
-          if (!koopLayout) const SizedBox(height: S.x4),
-          appStyle,
+          if (!koopLayout) ...[const SizedBox(height: S.x4), appStyle],
           // No "Edit profile" here. It lives in one place — Quick access
           // on the Profile screen — because two doors to one form is how
           // a user ends up unsure which one is the real setting.
@@ -681,6 +670,7 @@ class MoreSettingsView extends StatelessWidget {
                         'switches for all of them',
                 onTap: onNotifications),
           ]),
+          if (koopLayout) appStyle,
           settingsGroup(c, l?.settingsGroupPreferences ?? 'Preferences', [
             SetRow(LucideIcons.ruler, C.blue,
                 l?.settingsUnitsRowTitle ?? 'Units',

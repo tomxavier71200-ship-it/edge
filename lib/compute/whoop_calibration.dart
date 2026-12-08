@@ -325,21 +325,8 @@ List<Map<String, num>> whoopStrainCurve(List<int> tsSec, List<double> hrPerMin,
   return out;
 }
 
-/// Recorded minutes from the sorted 1 Hz input, with each second counted once.
-/// A gap between observations earns no time in the day strain calculation.
-double strainRecordedMinutes(List<int> seconds) {
-  var count = 0;
-  int? previous;
-  for (final second in seconds) {
-    if (second == previous) continue;
-    previous = second;
-    count++;
-  }
-  return count / 60;
-}
-
 /// The day's WHOOP-matched strain (0–21) from its zone [load] and the minutes
-/// credited from the band's recording. See the file header for the fit.
+/// the band was worn. See the file header for the fit.
 double whoopDayStrain({required double load, required double wornMin}) {
   final worn = (wornMin / (24 * 60)).clamp(0.0, 1.0);
   return (kStrainWornDay * worn + kStrainScale * math.log(1 + load / kStrainLoadK))

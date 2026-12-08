@@ -54,7 +54,6 @@ import '../../theme/theme_switcher.dart' show themedRoute;
 import '../activity/day_strain.dart' show DayStrainDetail;
 import '../profile/alarm.dart' show AlarmScreen;
 import '../profile/customize.dart' show CustomizeScreen;
-import '../profile/data.dart' show DataScreen;
 import 'calm_breathing.dart';
 import 'health_screen.dart' show HealthMonitorRoute;
 import 'stress_monitor.dart' show StressMonitorScreen;
@@ -1968,7 +1967,6 @@ class HomeData {
     // WHOOP's imported numbers, where the person has them for this day, are
     // what the rings show (labelled); otherwise Koop's own.
     final w = overview['whoop'] is Map ? overview['whoop'] as Map : const {};
-    final recovery = savedRecoveryOf(overview);
     // That day's sleep and activities, for "My Day".
     Map<String, dynamic> timeline = const {};
     try {
@@ -1981,12 +1979,16 @@ class HomeData {
       name: profile['name']?.toString(),
       dayId: date,
       pastDay: date,
-      readiness: recovery.score,
+      readiness: metricOf(w['readiness'] ?? overview['readiness']),
       // The same labelled estimates the day showed when it was today, so a
       // past day does not read "Not scored" where it once read "Early
       // estimate". Only when neither WHOOP nor the full score has a number.
-      readinessEarly: recovery.early,
-      readinessRough: recovery.rough,
+      readinessEarly: w['readiness'] == null
+          ? metricOf(overview['readiness_early'])
+          : Metric.empty,
+      readinessRough: w['readiness'] == null
+          ? metricOf(overview['readiness_rough'])
+          : Metric.empty,
       rhr: metricOf(w['rhr'] ?? overview['resting_hr']),
       strain: metricOf(w['strain'] ?? strain['strain']),
       steps: metricOf(strain['steps']),
@@ -2280,11 +2282,14 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
 
   void _openCustomize() => go(context, const CustomizeScreen());
 
-  /// Follow the displayed data while a newly selected day is loading.
+  /// A ring's own screen, for the day the switcher is SHOWING — a past day's
+  /// ring used to open today's screen under a different number. Recovery's
+  /// screen is about today only, so a past day opens its recovery trend.
   void _openRing(BuildContext c, HomeRingKind k) {
-    final past = _d?.pastDay;
+    final past = _day != null && _day != todayLabel() ? _day : null;
     go(c, switch (k) {
-      HomeRingKind.recovery => ReadinessDetail(day: past),
+      HomeRingKind.recovery =>
+        past == null ? const ReadinessDetail() : const MetricDetail('readiness'),
       // The cycle still running is the held-over day's (see [HomeData.cycleDay]).
       HomeRingKind.strain => DayStrainDetail(day: past ?? _d?.cycleDay),
       HomeRingKind.sleep => SleepDetail(day: past),
@@ -2380,7 +2385,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
   Widget? _phaseStatusCard(BuildContext c, AppLocalizations? l) {
     final syncing = syncingNowOf(c);
     final deriving = derivingOf(c);
-    final (paired, connected, interrupted) = c.select<
+    final (paired, connected, interrupted) = context.select<
         AppState?, (bool, bool, bool)>(
       (app) => (app?.isPaired ?? false, app?.isConnected ?? false,
           app?.bandSyncInterrupted ?? false),
@@ -2422,7 +2427,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
       );
     }
     if (deriving) {
-      final finishingHistory = c.select<AppState?, bool>(
+      final finishingHistory = context.select<AppState?, bool>(
           (app) => app?.finishingHistory ?? false);
       if (finishingHistory) {
         return StatusCard(
@@ -2512,35 +2517,6 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
     );
   }
 
-  Widget _cloudStatus() => ListenableBuilder(
-    listenable: CloudSync.instance,
-    builder: (c, _) {
-      final cloud = CloudSync.instance;
-      if (!cloud.on) return const SizedBox.shrink();
-      final at = cloud.role == CloudRole.send ? cloud.lastUp : cloud.remoteSeen;
-      final state = cloud.busy
-          ? 'Syncing…'
-          : cloud.lastError != null
-          ? 'Sync needs attention'
-          : cloudAgo(at);
-      final color = P.of(c).ink3;
-      return Pressable(
-        onTap: () => go(c, const DataScreen()),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Koop Cloud · $state',
-                style: F.cap.copyWith(color: color),
-              ),
-            ),
-            Icon(LucideIcons.chevronRight, size: 15, color: color),
-          ],
-        ),
-      );
-    },
-  );
-
   /// A 40 pt round button in the top bar.
   Widget _circle(
     BuildContext c,
@@ -2585,7 +2561,6 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
               alignment: Alignment.centerLeft,
               child: syncedThroughLine(c, null, l),
             ),
-            _cloudStatus(),
             // The battery reading lives on AppState.device, independent of
             // HomeData — a load failure or first run must not hide it too.
             if (batteryLine(c) case final battery?) ...[
@@ -2833,7 +2808,27 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
             ),
           ),
 
-          if (isToday) _cloudStatus(),
+          if (isToday)
+            ListenableBuilder(
+              listenable: CloudSync.instance,
+              builder: (c, _) {
+                final cloud = CloudSync.instance;
+                if (!cloud.on) return const SizedBox.shrink();
+                final at = cloud.role == CloudRole.send
+                    ? cloud.lastUp
+                    : cloud.remoteSeen;
+                final state = cloud.busy
+                    ? 'Syncing…'
+                    : cloud.lastError != null
+                        ? 'Sync needs attention'
+                        : cloudAgo(at);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: S.x2),
+                  child: Text('Koop Cloud · $state',
+                      style: F.cap.copyWith(color: P.of(c).ink3)),
+                );
+              },
+            ),
           if (bare) ...[
             // A live workout holds derivation, so a bare day with a session open
             // is the hold at work, not a sync problem — see [workoutHoldCard].
@@ -2882,11 +2877,8 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                 builder: (c) {
                   final need = needMessageFromNote(d.readiness.note);
                   return StatusCard(
-                    d.pastDay == null
-                        ? (l?.homeReadinessNotScoredTitle ??
-                            'Recovery is not scored today')
-                        : (l?.readinessDetailNotScoredTitle ??
-                            'Recovery is not scored'),
+                    l?.homeReadinessNotScoredTitle ??
+                        'Recovery is not scored today',
                     need != null
                         ? (l?.homeReadinessNeedBody(need) ??
                               '$need to know what normal looks like for you.')
@@ -2899,7 +2891,7 @@ class _HomeScreenState extends State<HomeScreen> with RevisionReload {
                                   'Nothing recorded says why.'),
                     fix: l?.homeSeeWhatWasMissing ?? 'See what was missing',
                     icon: LucideIcons.batteryCharging,
-                    onFix: () => _openRing(c, HomeRingKind.recovery),
+                    onFix: () => go(c, const ReadinessDetail()),
                   );
                 },
               ),
