@@ -5,9 +5,8 @@
 // WAKE MINUTE), the zone minutes, and `max_hr_used` — the ceiling the pipeline
 // actually integrated against, printed rather than laundered into the score.
 //
-// The CURVE leads. The 0–21 is a summary of the curve, not the other way round:
-// two days can land on the same number with completely different shapes, and
-// the shape is the thing you can act on.
+// The daily score and recording coverage give context for the effort trace.
+// Two days can land on the same number with completely different shapes.
 //
 // What this screen deliberately does NOT draw:
 //   * CTL/ATL/TSB. That is a fortnight of history and it already has a card one
@@ -26,7 +25,8 @@ import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/metric.dart' show whyFromNote;
 import '../screens/home_screen.dart'
-    show ChartPoint, repoOf, denseDays, pointsOf;
+    show ChartPoint, go, repoOf;
+import '../screens/day_steps.dart' show DayStepsDetail;
 import '../screens/detail_trends.dart';
 import '../screens/home_sections.dart' show kBaselineMin;
 import '../screens/metric_detail.dart' show dayCenter, detailScaffold;
@@ -43,9 +43,8 @@ const _lowCoveragePct = 60;
 /// The trace, the score, and everything needed to say what the score is made
 /// of. Every field is nullable: a day the band never saw renders its absence.
 class DayStrainData {
-  /// The local day the curve actually came from. `getDayStrain` falls back to
-  /// the last settled bundle while today is still deriving, so this is read off
-  /// the curve's own timestamps rather than off the label we asked for.
+  /// The local day the score and trace came from. The latest stored score can
+  /// predate today's request even when its minute-level trace was pruned.
   final DateTime? day;
 
   /// One slot per minute of [day], null where nothing was recorded. A compacted
@@ -79,9 +78,6 @@ class DayStrainData {
   /// null — only ever today's, and only when the coach produced one.
   final (double, double)? target;
 
-  /// The last weeks of day strain, dense (see `denseDays`), for the 7-day bars.
-  final List<double?> history;
-
   /// Stored series for the contributors and the weekly trends.
   final Map<String, List<ChartPoint>> trends;
 
@@ -95,7 +91,6 @@ class DayStrainData {
     this.zoneHistory = const {},
     this.strengthMin = const {},
     this.target,
-    this.history = const [],
     this.trends = const {},
     this.day,
     this.curve = const [],
@@ -116,7 +111,7 @@ class DayStrainData {
   static Future<DayStrainData> load(LocalRepository repo, {String? date}) async {
     final asked = date ?? todayLabel();
     final s = await repo.getDayStrain(asked);
-    if (s.isEmpty) return const DayStrainData();
+    if (s.isEmpty) return DayStrainData(day: DateTime.tryParse(asked));
 
     final pts = <(int, double)>[
       for (final e in (s['curve'] as List? ?? const []))
@@ -124,12 +119,13 @@ class DayStrainData {
           ((e['t'] as num).toInt(), (e['v'] as num).toDouble()),
     ];
 
-    DateTime? day;
+    final storedDate = s['date'];
+    var day = storedDate is String ? DateTime.tryParse(storedDate) : null;
     var grid = const <double?>[];
     if (pts.isNotEmpty) {
       final first =
           DateTime.fromMillisecondsSinceEpoch(pts.first.$1 * 1000);
-      day = DateTime(first.year, first.month, first.day);
+      day ??= DateTime(first.year, first.month, first.day);
       final dayStart = day.millisecondsSinceEpoch ~/ 1000;
       final out = List<double?>.filled(1440, null);
       for (final p in pts) {
@@ -138,20 +134,17 @@ class DayStrainData {
       }
       grid = out;
     }
+    day ??= DateTime.tryParse(asked);
 
-    // Wear for THE DAY THE CURVE CAME FROM, not the day we asked for — both
-    // reads fall back the same way, so asking for the resolved label is what
-    // keeps the coverage figure and the trace describing one day.
-    //
-    // Read even when there is NO curve, which it did not used to be. Whether
-    // the band saw the day is what decides if "wear the band through the day"
-    // is an instruction or an insult, and a day with no strain is exactly the
-    // day that question gets asked on.
+    // Interim strain carries its own coverage. Read older saved results'
+    // coverage through the usual wear path, including when there is no curve.
     Map<String, dynamic> wear = const {};
-    try {
-      wear = await repo.getDayWear(day == null ? asked : dayLabelOf(day));
-    } catch (_) {
-      wear = const {};
+    if (s['wear'] case final Map interimWear) {
+      wear = interimWear.cast<String, dynamic>();
+    } else {
+      try {
+        wear = await repo.getDayWear(day == null ? asked : dayLabelOf(day));
+      } catch (_) {}
     }
 
     final z = s['zones'];
@@ -173,11 +166,6 @@ class DayStrainData {
         }
       } catch (_) {}
     }
-    List<double?> history = const [];
-    try {
-      history = denseDays(pointsOf(await repo.getChart('strain')), 7);
-    } catch (_) {}
-
     Map<String, dynamic> hist = const {};
     try {
       hist = await repo.getStrainHistory(31);
@@ -199,7 +187,6 @@ class DayStrainData {
             }
           : const {},
       target: target,
-      history: history,
       trends: await loadTrendSeries(
           repo, const ['strain', 'steps', 'calories', 'active_min']),
       day: day,
@@ -232,9 +219,10 @@ class DayStrainDetail extends StatefulWidget {
   State<DayStrainDetail> createState() => _DayStrainDetailState();
 }
 
-class _DayStrainDetailState extends State<DayStrainDetail> {
+class _DayStrainDetailState extends State<DayStrainDetail> with RevisionReload {
   DayStrainData? _d;
   bool _loading = true;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -247,17 +235,29 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  bool get revisionReloads => widget.data == null;
+
+  @override
+  void reload() => _load();
+
   Future<void> _load() async {
+    if (!mounted) return;
+    final token = beginRead(#strain);
     final repo = repoOf(context);
     if (repo == null) {
-      if (mounted) setState(() => _loading = false);
+      setState(() => _loading = false);
       return;
     }
     try {
       final d = await DayStrainData.load(repo, date: widget.day);
-      if (mounted) setState(() => (_d = d, _loading = false));
+      if (stillNewest(#strain, token)) {
+        setState(() => (_d = d, _loading = false, _loadFailed = false));
+      }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (stillNewest(#strain, token)) {
+        setState(() => (_loading = false, _loadFailed = true));
+      }
     }
   }
 
@@ -266,10 +266,9 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     final d = _d ?? const DayStrainData();
-    final day = d.day;
-    // The date the drawn day IS. `getDayStrain` serves the last settled bundle
-    // while today is still deriving, and a screen headed "Today" over
-    // yesterday's trace is the whole reason this is read off the curve.
+    final day = d.day ?? DateTime.tryParse(widget.day ?? '') ?? DateTime.now();
+    final dayId = dayLabelOf(day);
+    final isToday = dayId == todayLabel();
 
     return detailScaffold(
       c,
@@ -279,17 +278,36 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
         if (_loading && _d == null) ...[
           const SizedBox(height: S.x8),
           const Center(child: CircularProgressIndicator()),
+        ] else if (_loadFailed && _d == null) ...[
+          const SizedBox(height: S.x3),
+          StatusCard(
+            'Could not load strain',
+            'Try reading the saved activity for this day again.',
+            fix: l?.homeTryAgain ?? 'Try again',
+            icon: LucideIcons.databaseZap,
+            onFix: () {
+              setState(() => (_loading = true, _loadFailed = false));
+              _load();
+            },
+          ),
         ] else ...[
-          if (d.strain != null) _hero(c, p, d),
-          // WHOOP's four rows, each against your own last 30 days.
-          if (_rows(c, d) case final rows when rows.isNotEmpty) ...[
-            ContributorsCard(rows: rows, footer: 'Today vs. last 30 days'),
+          if (d.strain != null)
+            _hero(d)
+          else if (Look.whoop || d.hasCurve)
+            _missingScore(l, d),
+          if (_rows(c, d, day) case final rows when rows.isNotEmpty) ...[
+            ContributorsCard(
+              rows: rows,
+              footer: rows.any((row) => row.average != null)
+                  ? (isToday
+                      ? 'Today vs. last 30 days'
+                      : 'Compared with the prior 30 days')
+                  : null,
+            ),
             const SizedBox(height: S.x3),
           ],
           ?_targetCard(p, d),
           ..._weekly(c, p, d),
-          // ── Koop's own, below WHOOP's (not in WHOOP mode, where the
-          // screen ends with its week, as WHOOP's does) ──
           if (!Look.whoop) ...[
             ..._trace(p, l, d),
             ..._zones(p, l, d),
@@ -298,43 +316,44 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
           ],
         ],
       ],
-      // WHOOP-style: the bar names the day; the ring names the metric.
-      center: dayCenter(day == null ? todayLabel() : dayLabelOf(day), const [],
-          (_) {}),
+      center: isToday
+          ? dayCenter(dayId, const [], (_) {})
+          : Center(
+              child: Text(
+                MaterialLocalizations.of(c).formatShortDate(day),
+                textAlign: TextAlign.center,
+                style: F.label.copyWith(color: p.ink),
+              ),
+            ),
     );
   }
 
   // ── the gauge: the day's number against its own ceiling and today's target ─
-  Widget _hero(BuildContext c, P p, DayStrainData d) {
+  Widget _hero(DayStrainData d) {
     final s = d.strain!;
     final tg = d.target;
     return Padding(
       padding: const EdgeInsets.only(top: S.x4, bottom: S.x5),
-      child: Column(children: [
-        // One dial, 0 to 21 round the circle, today's target as the faint
-        // band on the track.
-        RingHero(
+      child: Center(
+        child: RingHero(
           tag: RingHero.of('strain'),
           child: HeroDial(
-          value: s / 21,
-          color: C.strain,
-          number: (t) => (s * t).toStringAsFixed(1),
-          label: 'Strain',
-          band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
+            value: s / 21,
+            color: C.strain,
+            number: (t) => (s * t).toStringAsFixed(1),
+            label: 'Strain',
+            band: tg == null ? null : (tg.$1 / 21, tg.$2 / 21),
+          ),
         ),
-        ),
-      ]),
+      ),
     );
   }
 
-  /// WHOOP's four strain rows: heart-rate zones 1–3, zones 4–5, strength
-  /// activity time and steps, each today against the person's own 30 days
-  /// before it. Zone and strength rows need the day's zone split (the band
-  /// saw the day); a day without one has no zone rows rather than zeros.
-  List<Contributor> _rows(BuildContext c, DayStrainData d) {
-    final dayL = d.day == null ? todayLabel() : dayLabelOf(d.day!);
-    final dd = DateTime.parse(dayL);
-    final fromL = dayLabelOf(DateTime(dd.year, dd.month, dd.day - 30));
+  /// The recorded day's values against the person's own 30 days before it.
+  /// A day without a zone split has no zone rows rather than zeros.
+  List<Contributor> _rows(BuildContext c, DayStrainData d, DateTime day) {
+    final dayL = dayLabelOf(day);
+    final fromL = dayLabelOf(DateTime(day.year, day.month, day.day - 30));
     double? part(List<double?>? z, int a, int b) {
       if (z == null) return null;
       double? s;
@@ -353,16 +372,25 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
       return l.length < kBaselineMin ? null : l.reduce((a, b) => a + b) / l.length;
     }
 
-    Contributor row(IconData icon, String label, double v, double? a) {
+    Contributor row(
+      IconData icon,
+      String label,
+      double v,
+      double? a, {
+      String Function(double) format = hmOfMin,
+      VoidCallback? onTap,
+    }) {
       final dir = a == null || (v - a).abs() < .5 ? 0 : (v > a ? 1 : -1);
-      return Contributor(icon, label, hmOfMin(v),
-          average: a == null ? null : hmOfMin(a),
+      return Contributor(icon, label, format(v),
+          average: a == null ? null : format(a),
           direction: dir,
-          good: dir == 0 ? null : dir > 0);
+          good: dir == 0 ? null : dir > 0,
+          onTap: onTap);
     }
 
     final today = d.zoneHistory[dayL];
     final z13 = part(today, 0, 2), z45 = part(today, 3, 4);
+    final steps = todayVsAvg(d.trends['steps'] ?? const [], day);
     return [
       if (z13 != null)
         row(LucideIcons.heartPulse, 'Heart rate zones 1–3', z13,
@@ -378,8 +406,12 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
             avg([
               for (final e in prior) d.strengthMin[e.key] ?? 0,
             ])),
-      ?contributorFor(c, 'steps', 'Steps', LucideIcons.footprints, true,
-          d.trends['steps'] ?? const []),
+      if (steps.today case final value?)
+        row(
+          LucideIcons.footprints, 'Steps', value, steps.avg,
+          format: (v) => trendFormat('steps', v),
+          onTap: () => go(c, DayStepsDetail(day: dayL)),
+        ),
     ];
   }
 
@@ -480,43 +512,33 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
     ];
   }
 
-  // ── the curve, and only then the number ────────────────────────────────────
+  Widget _missingScore(AppLocalizations? l, DayStrainData d, {String? title}) {
+    final why = whyFromNote(d.note, unit: 'days');
+    final saw = (d.wornMin ?? 0) > 0 || (d.coveragePct ?? 0) > 0;
+    return StatusCard(
+      title ?? 'Strain unavailable',
+      why ?? (l?.dayStrainNoReasonBody ??
+          'Nothing recorded says why this day produced no strain.'),
+      fix: saw ? '' : (l?.dayStrainWearBandFix ?? 'Wear the band through the day'),
+      icon: LucideIcons.trendingUp,
+    );
+  }
+
+  // ── effort trace ────────────────────────────────────────────────────────────
   List<Widget> _trace(P p, AppLocalizations? l, DayStrainData d) {
     if (!d.hasCurve) {
-      // THE BUNDLE'S REASON, or none. This card used to state one — "it needs a
-      // resting heart rate from a scored night and a day the band was on your
-      // wrist" — and it printed that on a day with a scored night (RHR 56.8)
-      // and 89 % wear, because the sentence was written here rather than
-      // handed over. A cause the screen did not receive is a guess.
-      final why = whyFromNote(d.note, unit: 'days');
-      // And "wear the band" is only an instruction on a day the band did not
-      // see. Offered on a day it was on the wrist all along it is worse than
-      // no button, because the user spends trust doing it.
-      final saw = (d.wornMin ?? 0) > 0 || (d.coveragePct ?? 0) > 0;
-      // A day CAN carry a strain with no trace behind it: `backfillStrainScale`
-      // rescales the stored headline onto the current scale and DROPS the
-      // per-minute curve, which cannot be rescaled with it. Measured on
-      // whoop-4, that is 6 of 17 days — and on every one of them this card said
-      // "this day produced no strain" directly above a day that produced 10.8.
-      // The absence is the TRACE, so that is what the card is allowed to name;
-      // why the trace is not stored is not something this screen was told.
       final s = d.strain;
+      if (s == null) {
+        return [
+          _missingScore(l, d,
+              title: l?.dayStrainNoTraceTitle ?? 'No strain trace for this day'),
+        ];
+      }
       return [
         StatusCard(
-          s == null
-              ? (l?.dayStrainNoTraceTitle ?? 'No strain trace for this day')
-              : (l?.dayStrainNoMinuteTraceTitle ??
-                  'No minute-by-minute trace for this day'),
-          s == null
-              ? why ??
-                  (l?.dayStrainNoReasonBody ??
-                      'Nothing recorded says why this day produced no strain.')
-              : (l?.dayStrainScoredNoTraceBody(s.toStringAsFixed(1)) ??
-                  'The day strain is ${s.toStringAsFixed(1)}. The waking minutes '
-                      'it was built from are not stored for this day.'),
-          fix: (s == null && !saw)
-              ? (l?.dayStrainWearBandFix ?? 'Wear the band through the day')
-              : '',
+          l?.dayStrainNoMinuteTraceTitle ?? 'No minute-by-minute trace for this day',
+          l?.dayStrainScoredNoTraceBody(s.toStringAsFixed(1)) ??
+              'The stored score is ${s.toStringAsFixed(1)}. The minute-level trace is unavailable.',
           icon: LucideIcons.trendingUp,
         ),
       ];
@@ -534,10 +556,8 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
             xLabels: const ['00:00', '12:00', '24:00'],
             series: d.curve,
             footnote: l?.dayStrainChartFootnote(drawn) ??
-                'Effort banked above your usual waking pace — it can ease '
-                    'later in the day if intensity drops back toward that '
-                    'pace, even though the STEEP parts already happened. '
-                    'Built from $drawn recorded waking minutes.',
+                'Based on $drawn recorded waking minutes. '
+                    'Gaps mark minutes with no strain reading.',
             child: CustomPaint(
               size: Size.infinite,
               painter: LineChart(d.curve, p.on(C.strain),
@@ -558,16 +578,14 @@ class _DayStrainDetailState extends State<DayStrainDetail> {
           ],
         ]),
       ),
-      if (d.coveragePct != null && d.coveragePct! < _lowCoveragePct)
+      if (d.coveragePct case final coverage? when coverage < _lowCoveragePct)
         Padding(
           padding: const EdgeInsets.only(top: S.x4),
           child: StatusCard(
-            l?.dayStrainLowCoverageTitle(d.coveragePct!) ??
-                'The band saw ${d.coveragePct}% of this day',
+            l?.dayStrainLowCoverageTitle(coverage) ??
+                'The band saw $coverage% of this day',
             l?.dayStrainLowCoverageBody ??
-                'Strain is a total over the minutes that were recorded, so a '
-                    'partly-worn day reads lower than a full one and the two are '
-                    'not comparable.',
+                'This score reflects recorded time. Gaps can hide effort.',
             icon: LucideIcons.watch,
           ),
         ),

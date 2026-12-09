@@ -1,6 +1,175 @@
 # Koop development status
 
-Updated 2026-11-30. Read this with `AGENTS.md`, then only the files relevant to the task.
+Updated 2026-12-06. Read this with `AGENTS.md`, then only the files relevant to the task.
+
+## Sleep, Strain, and Recovery calculation corrections
+
+Algorithm 135 includes recorded waking minutes in Sleep Regularity, respects
+clock changes, and compares consecutive dates. Nocturnal movement and
+stillness break across missing recordings. Cycle strain uses exact recorded
+minutes on both dates. Today's wake estimate supplies the same strain and
+coverage to Home and Strain detail while the same-day result is pending.
+
+Recovery requires the current night's measured HRV for its clinical HRV
+reading. A verified sleep correction can recompute or clear today's pinned
+score. Today's pin cannot replace an absent result or a historical trend value.
+
+Six regressions reproduced on algorithm 134 and passed on 135. Three retained
+nights passed a replay against a disposable copy. The replay produced three
+Strain scores with a fixture profile and one full Recovery score, checked the
+stored and displayed values, and preserved sleep and workout edits. One other
+night's onset differed from the saved export on the original code. Its actual
+onset is unverified. The WHOOP export and retained recordings cover different
+dates. Same-night accuracy and iPhone behavior still need reference validation.
+
+The full Flutter suite passed 4,724 tests with 681 skips. Dart analysis and
+all 25 dashboard, Cloud, and dependency checks passed.
+
+## Sleep corrections and Home date reliability
+
+Algorithm 134 uses earlier saved sleep windows for usual sleep timing. It
+handles both stored window formats and excludes the night being recalculated
+and later nights. The algorithm upgrade can revisit days with retained inputs.
+
+Sleep corrections wait for active analysis and recalculate the edited date.
+Clearing an override can restage a finalized day. Sleep Detail verifies the
+saved source and times before reporting whether the edit applied. Home keeps
+the selected date visible while it loads and offers a retry after a read error.
+
+160 focused tests and scoped Dart analysis passed. The opt-in replay passed
+separately on two retained nights using a disposable copy. It checked agreement
+across saved results, Home, and Sleep Detail, plus manual workout edit retention.
+Reference accuracy and iPhone behavior after this update remain unverified.
+
+## Restored build 92 Sleep and Strain layouts
+
+Both skins use the earlier free-standing dials and their original section
+order. The standard skin retains its original sleep correction controls,
+naps, and strain recording details. The WHOOP skin ends at the weekly view.
+Algorithm 133, historical date handling, analysis refresh, and Cloud fixes
+from build 93 still apply.
+The focused suite passed 209 tests. It skipped 32 existing golden cases whose
+image fixtures are unavailable.
+
+## iPhone score layout and interaction quality
+
+Sleep leads with Koop's lavender performance dial and related duration and
+recording details. Strain groups its blue dial, scale and coverage, then puts
+the selected day's workouts ahead of the continuous trace. The shared weekly
+chart header wraps at large text sizes.
+
+Strain refreshes when analysis writes a new result and offers retry after a
+failed initial read. Shared status and retry cards expose a single VoiceOver
+announcement. Recovery reuses one chart read for both its history and trend.
+
+186 focused Flutter tests passed. The suite skipped 32 existing golden cases
+with unavailable images. The clickable preview passed checks at 320 and 736 px.
+Physical iPhone layout, VoiceOver and responsiveness checks remain pending.
+
+## Sleep and Strain calculation and iPhone interface
+
+Algorithm 133 excludes unobserved segments from sleep regularity even when
+the band was marked worn. Kept sleep stages and awake epochs still contribute.
+Regularity can refresh from stored stages. Day strain now calculates its
+recorded-time component from observed seconds, in both the early and stored
+score. Across-day strain uses the same component and can still read older
+stored values. Both changes use the existing upgrade and reanalysis paths.
+
+### Interface requirements
+
+- Sleep leads with time asleep, the clock window, and time in bed. Highlight
+  missing recording time and show stage shares of recorded time. Keep sleep
+  corrections and naps accessible in both layouts.
+- Strain shows the date, recorded effort, and any coverage limitation before
+  supporting metrics. Keep the strain trace and the same day's workout
+  timeline accessible in both layouts.
+- Keep Home and detail on the same recorded day. On historical navigation,
+  show fresh readings, a loading state, or an actionable read error. The date
+  selector labels the newest saved past date accurately.
+- Preserve readable labels and touch targets at narrow widths and large text.
+  Validate the new build on the primary iPhone before grading device results.
+
+249 focused Flutter tests passed, including reanalysis of two retained nights
+and coverage tests for sparse strain, historical dates and large type. The
+suite skipped 32 existing golden cases whose image fixtures are unavailable.
+
+## Local upload resilience and historical Recovery fixes
+
+During a Cloud upload, a dropped connection or Drive server error now triggers
+one check of the same upload session. Koop sends only the bytes Drive still
+needs, or accepts the completed result if only the final reply went missing.
+The transfer keeps its existing time limit. An expired session remains eligible
+for the next Cloud retry. A simulated upload interrupted after 75% acceptance
+resent only the final 25% of the file.
+
+Cloud delta creation now overlaps checkpoint hashing with SQLite comparison.
+On a retained 265 MB Windows debug fixture, median delta creation went from
+5.42 to 3.43 seconds across three runs per version. The delta size matched.
+This measurement covers delta creation with a warm filesystem cache.
+
+A Recovery ring tapped on a historical Home day now opens that day's saved
+score or estimate. The screen keeps imported WHOOP attribution and a separate
+route to Recovery trends. The date comes from the score that is visible, even
+while a day switch is loading.
+
+91 focused Flutter tests and 25 web and release checks passed. The dashboard's
+SQL.js runtime reconstructed all 56 tables of the retained checkpoint and
+SQLite integrity passed. The updated build still needs an iPhone trial.
+
+## Local follow-up toward 8/10
+
+The derive scheduler now rechecks band transfer, workout and iOS background
+state immediately before starting an acquired job. A transfer that began
+during the queue-status read previously let analysis start concurrently. The
+regression exercises the durable queue, and the job runs once capture clears.
+
+Algorithm 132 uses measured pulse even when the workout's step counter is
+missing. After trimming walking, it checks the exact elapsed duration against
+the ten-minute minimum. The existing upgrade rederives retained inputs and
+preserves manual workout corrections. An open Recovery screen refreshes when
+saved analysis changes and discards older reads that finish out of order.
+
+Read-only USB inventory confirmed iPhone build 92. Its Dec 3 private report
+contained three scored nights and three detected rides. The latest Cloud delta
+took about 62 seconds across snapshot, preparation and upload. The private
+replay verified the file hashes and reproduced the latest stored sleep window
+and the 14-minute ride's existing trim result with the new local code. Those
+checks establish consistency with saved results. The iPhone timing trials and
+reference-labeled nights and workouts in the grading table remain pending.
+
+## Local daily reliability pass
+
+Koop Cloud now detects journal, lab, and manual sleep changes even without
+new band data. The revision is committed with each change, including deletions.
+The first eligible sync after the update can send a full encrypted checkpoint.
+Successful backup state is recorded before the optional log transfer. Cloud log
+preparation reads at most 512 KiB and compresses and encrypts off the UI isolate.
+
+Home shows Cloud status before the first band sync and opens backup and sync
+controls from the status row. The first-run band status now observes state from
+the correct build context. This first pass was tested with algorithm 131.
+153 focused Flutter tests passed, including a retained two-night replay with
+manual edit preservation. The 22 dashboard and web Cloud tests, scoped analysis,
+and the Android debug build passed. iPhone timing, reconnection, and the full
+phone-to-web flow still need device verification for this update.
+
+## Daily-use grading standard
+
+Grades describe the evidence for daily use. 1–3 means essential flows fail,
+4–5 means they need frequent correction, 6–7 means they work in normal use
+with remaining gaps or limited device evidence, 8 means the checks below pass
+on the primary iPhone, and 9–10 requires sustained results across releases.
+
+| Area | Target for 8/10 |
+| --- | --- |
+| Sync and speed | Fresh results appear in Home within two minutes on at least 9 of 10 daily syncs. Verify interrupted transfer, restart, retry, and encrypted restore. Measure backfills separately. |
+| Sleep and recovery | On 13 of 14 usable, reference-labeled nights, both boundaries are within 20 minutes. Include late or interrupted nights. Explain absent scores and preserve manual edits during reanalysis. |
+| Workouts and strain | Detect at least 9 of 10 labeled workouts with the right sport, including easy rides. Median start and end errors are each at most three minutes. Track false positives on the same recorded days and verify walking is excluded from rides. |
+| Results consistency | Home, detail and dashboard agree on the same date, units and rounding. Missing inputs remain visible as gaps. |
+| iPhone usability | Test Home, history, activity correction, and sync retry on the primary iPhone with regular and large text. Confirm VoiceOver labels, reduced motion, and responsive scrolling. |
+
+Keep sleep-stage accuracy separate. Stage ratings require independently labeled
+stage data. Sleep diaries can check timing, and a WHOOP export can show agreement.
 
 ## Local Health screen improvements
 

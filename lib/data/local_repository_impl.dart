@@ -344,9 +344,10 @@ class LocalRepositoryImpl extends LocalRepository {
     final showOvernight = overnightState == 'ready' || showingPriorOvernight;
     final sleepBundle = showOvernight ? overnightBundle : null;
     final activityBundle = activityState == 'ready' ? todayBundle : null;
-    final wakeFeatures = activityState == 'ready'
-        ? null
-        : await _wakeFeatures(todayDay);
+    // The wake artifact can mark activity ready before a day result exists.
+    final wakeFeatures = activityBundle == null
+        ? await _wakeFeatures(todayDay)
+        : null;
     final b = sleepBundle ?? activityBundle;
     if (b == null && wakeFeatures == null) {
       return {
@@ -386,7 +387,7 @@ class LocalRepositoryImpl extends LocalRepository {
     // ONLY the headline is pinned — every other metric below still reflects the
     // latest re-derive. Gated to today's OWN overnight (`ready`, matching day)
     // so a prior-night fallback or a stale yesterday pin can never leak in.
-    if (overnightState == 'ready') {
+    if (overnightState == 'ready' && readinessScalar != null) {
       final pin = await LocalDb.frozenHeadline();
       if (pin != null && pin.day == todayDay) {
         readinessScalar = pin.value.toDouble();
@@ -1554,7 +1555,21 @@ class LocalRepositoryImpl extends LocalRepository {
 
   @override
   Future<Map<String, dynamic>> getDayStrain(String date) async {
-    final b = await _bundleForDate(date);
+    final stored = await _withWhoop(date, await _bundle(date));
+    final wake = stored == null && _isTodayLabel(date)
+        ? await _wakeFeatures(date)
+        : null;
+    // Use one dated source for the entire reading, including during analysis.
+    final b = stored ??
+        (wake == null
+            ? null
+            : <String, dynamic>{
+                'scalars': wake,
+                'series': {'strain_curve': wake['strain_curve']},
+                'zones': wake['zones'],
+                'hr_stats': wake['hr_stats'],
+                'absent_notes': wake['absent_notes'],
+              });
     if (b == null) return const {};
     final zones = _sub(b, 'zones');
     final hrStats = _sub(b, 'hr_stats');
@@ -1564,22 +1579,6 @@ class LocalRepositoryImpl extends LocalRepository {
     // EWMA-ACWR training load lives in the cross-day rollup (acute/chronic over a
     // history window); the strain detail's "Training load (ACWR)" row reads it.
     final cd = await _crossDay();
-    // STEPS is a live-accumulating count, not a "show last settled day" metric —
-    // unlike strain/zones/HR/curve above (where falling back to yesterday's
-    // finished bundle via _bundleForDate is the correct "still settling" UX),
-    // showing yesterday's step count as "today's steps" is actively wrong, not
-    // just stale. When today's own row hasn't been derived yet, use today's
-    // interim wake_day_features estimate instead of whatever _bundleForDate
-    // fell back to (same source getToday() uses for the Today screen). This is
-    // the settled BASE only — a caller showing live steps folds AppState.liveSteps
-    // on top, the way Today composes base+live.
-    num? stepsBase;
-    if (_isTodayLabel(date) && await _bundle(date) == null) {
-      final wf = await _wakeFeatures(date);
-      stepsBase = wf?['steps'] as num?;
-    } else {
-      stepsBase = _scalar(b, 'steps');
-    }
     // The five bare-valued figures, resolved once so the reason block below can
     // key off what this payload IS ABOUT TO SAY rather than re-deriving it.
     final strain = _scalar(b, 'strain');
@@ -1595,6 +1594,8 @@ class LocalRepositoryImpl extends LocalRepository {
     return {
       // Headline 0–21 strain (the detail screen clamps to 0..21). Raw Banister
       // TRIMP is kept as the secondary "training load" figure.
+      'date': date,
+      if (wake != null) 'wear': _sub(wake, 'wear') ?? const <String, dynamic>{},
       'strain': strain,
       'training_load': trimp,
       'load': cd?['load'], // {acwr, acute, chronic, band} when ≥ history exists
@@ -1612,7 +1613,7 @@ class LocalRepositoryImpl extends LocalRepository {
       'calories': calories,
       // Total daily energy (TDEE) + 24/7 step ESTIMATE (live pedometer tunes it).
       'calories_total': caloriesTotal,
-      'steps': stepsBase?.round(),
+      'steps': _scalar(b, 'steps')?.round(),
       'hr': {
         'max': (hrStats?['max'] as num?)?.toInt(),
         'avg': (hrStats?['avg'] as num?)?.toInt(),
@@ -2021,10 +2022,14 @@ class LocalRepositoryImpl extends LocalRepository {
     ]..sort((a, b) => (a['date'] as String).compareTo(b['date'] as String));
     // THE PIN WINS. getToday serves the frozen morning headline for readiness,
     // but metric_series is rewritten by every later re-derive of the same day —
-    // which is the pin's whole reason for existing — so Readiness detail drew
-    // 74 in the ring and 69 as today's point in the chart underneath it. One
-    // day, one readiness number.
+    // so the trend follows that pin for today's own score only. Past dates
+    // use their saved result, and a WHOOP reference can't sustain a stale pin.
     final pin = key == 'readiness' ? await LocalDb.frozenHeadline() : null;
+    final todayPin = pin != null &&
+            pin.day == _todayLocalLabel() &&
+            ownDates.contains(pin.day)
+        ? pin
+        : null;
 
     // ONE read of metric_series_version, two consumers. `_algoBreaks` used to
     // fetch it privately; `coverage_devices` rides on the same rows because it
@@ -2050,7 +2055,7 @@ class LocalRepositoryImpl extends LocalRepository {
         for (final r in rows)
           {
             't': _dateToEpoch(r['date'] as String),
-            'v': r['date'] == pin?.day ? pin!.value : r['value'],
+            'v': r['date'] == todayPin?.day ? todayPin!.value : r['value'],
           },
       ],
       // L4 — THE DENOMINATOR. Worn minutes for the same days, so a long trend

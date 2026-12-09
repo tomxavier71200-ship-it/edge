@@ -12,6 +12,8 @@
 // the last few lines of a diagnostics log, which is an acceptable trade.
 
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 
 class FileLog {
@@ -69,6 +71,32 @@ class FileLog {
   static Future<String?> path() async {
     await _ensure();
     return _file?.path;
+  }
+
+  /// Newest bytes of the current log, prefixed with the rotated log's tail if
+  /// needed. Seek to each tail so a Cloud backup never reads the full logs.
+  static Future<Uint8List> readTail(String path, int maxBytes) async {
+    RangeError.checkNotNegative(maxBytes, 'maxBytes');
+
+    Future<Uint8List> lastBytes(File file, int count) async {
+      if (count == 0 || !await file.exists()) return Uint8List(0);
+      final reader = await file.open();
+      try {
+        final end = await reader.length();
+        final length = math.min(end, count);
+        await reader.setPosition(end - length);
+        return await reader.read(length);
+      } finally {
+        await reader.close();
+      }
+    }
+
+    final current = await lastBytes(File(path), maxBytes);
+    if (current.length == maxBytes) return current;
+    final rotated = await lastBytes(File('$path.1'), maxBytes - current.length);
+    return Uint8List(rotated.length + current.length)
+      ..setAll(0, rotated)
+      ..setAll(rotated.length, current);
   }
 
   static Future<void> clear() async {

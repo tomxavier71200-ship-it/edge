@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/hr_max.dart';
+import 'package:openstrap_edge/compute/onehz_pipeline.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/substrate.dart';
 import 'package:openstrap_edge/compute/whoop_calibration.dart';
@@ -17,10 +18,13 @@ const int _t0 = 1786699980; // a whole minute, so the wake buckets align
 
 /// 6 h worn, one hour of it at 130 bpm, no sleep: the engine's calendar-day
 /// pass, its scalars written into [scalars].
-Map<String, dynamic> _activity([Map<String, dynamic>? scalars]) {
+Map<String, dynamic> _activity([
+  Map<String, dynamic>? scalars,
+  Iterable<int>? seconds,
+]) {
   final ts = <int>[], hr = <int>[];
   final ax = <double>[], ay = <double>[], az = <double>[];
-  for (var i = 0; i < 6 * 3600; i++) {
+  for (final i in seconds ?? Iterable<int>.generate(6 * 3600)) {
     ts.add(_t0 + i);
     hr.add(i >= 3600 && i < 7200 ? 130 : 62);
     ax.add(0.01 * ((i % 7) - 3));
@@ -73,6 +77,34 @@ void main() {
     expect(curve, isNotEmpty);
     expect(curve.last['v'] as num, closeTo(wake['strain'] as num, 0.01));
     expect(curve.first['v'] as num, lessThan(curve.last['v'] as num));
+  });
+
+  test('sparse seconds never inflate the recorded-time share of strain', () {
+    final dense = _activity(null, Iterable<int>.generate(60));
+    final sparse = _activity(null, Iterable<int>.generate(60, (i) => i * 60));
+
+    final expected = whoopDayStrain(load: 0, wornMin: 1);
+    expect(dense['strain'], closeTo(expected, 1e-9));
+    expect(sparse['strain'], closeTo(expected, 1e-9));
+    expect(sparse['strain_recorded_min'], 1.0);
+
+    final early = deriveDayBundle(DayBundleInput(
+      date: '2026-08-14',
+      dayTsSec: List.generate(60, (i) => _t0 + i * 60),
+      dayHr: List.filled(60, 62),
+      deviceFamily: 'gen4',
+      sleepTsSec: const [],
+      sleepHr: const [],
+      sleepRrTsMs: const [],
+      sleepRrMs: const [],
+      sleepSkinTemp: const [],
+      sleepJson: const {},
+      hypnoStages: const [],
+      sleepOnsetSec: 0,
+      sleepOffsetSec: 0,
+      profile: const {'age': 35, 'sex': 'm', 'resting_hr': 55},
+    ).toJson());
+    expect(early['scalars']['strain'], closeTo(expected, 1e-9));
   });
 
   test('the cross-day record carries when the band was worn', () {

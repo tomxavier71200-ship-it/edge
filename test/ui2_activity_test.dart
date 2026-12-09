@@ -21,6 +21,7 @@ import 'support/app_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/gps/gps_source.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/prefs.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
@@ -140,10 +141,12 @@ Future<void> _loadType() async {
 /// day's wear, which is all that screen reads.
 class _StrainRepo extends LocalRepository {
   final List<Map<String, Object?>> curve;
-  _StrainRepo(this.curve);
+  final String? storedDate;
+  _StrainRepo(this.curve, {this.storedDate});
 
   @override
   Future<Map<String, dynamic>> getDayStrain(String date) async => {
+        if (storedDate != null) 'date': storedDate,
         'curve': curve,
         'strain': 12.4,
         'zones': const {},
@@ -154,6 +157,19 @@ class _StrainRepo extends LocalRepository {
   @override
   Future<Map<String, dynamic>> getDayWear(String date) async =>
       const {'worn_min': 600, 'coverage_pct': 42};
+}
+
+class _RefreshingStrainRepo extends _StrainRepo {
+  _RefreshingStrainRepo() : super(const [], storedDate: '2026-05-20');
+
+  double score = 12.4;
+  bool fails = true;
+
+  @override
+  Future<Map<String, dynamic>> getDayStrain(String date) async {
+    if (fails) throw StateError('Temporary read failure');
+    return {...await super.getDayStrain(date), 'strain': score};
+  }
 }
 
 /// The golden PNGs are NOT in the repo. They are machine-specific — two Flutter
@@ -687,9 +703,17 @@ void main() {
       expect(d.coveragePct, 42);
     });
 
-    test('no curve is no day and no chart', () async {
+    test('no curve means no chart', () async {
       final d = await DayStrainData.load(_StrainRepo(const []));
-      expect(d.day, isNull);
+      expect(d.hasCurve, isFalse);
+    });
+
+    test('a scalar-only score retains its recorded date and wear', () async {
+      final d = await DayStrainData.load(
+        _StrainRepo(const [], storedDate: '2026-05-20'),
+      );
+      expect(d.day, day);
+      expect(d.coveragePct, 42);
       expect(d.hasCurve, isFalse);
     });
   });
@@ -714,64 +738,100 @@ void main() {
       await _loadType();
     });
 
-    testWidgets('day strain leads with the curve, and explains an empty day',
+    testWidgets('open Strain can retry and refreshes after analysis', (tester) async {
+      final repo = _RefreshingStrainRepo();
+      final app = AppState.forTesting()..repo = repo;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: app,
+        child: _frame(const DayStrainDetail(day: '2026-05-20'), Brightness.light, 1),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load strain'), findsOneWidget);
+
+      repo.fails = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('12.4'), findsOneWidget);
+
+      repo.score = 13.7;
+      app.bumpInsights();
+      await tester.pumpAndSettle();
+      expect(find.text('13.7'), findsOneWidget);
+      expect(find.text('12.4'), findsNothing);
+    });
+
+    testWidgets('Koop Strain restores the dial, trends and effort details',
         (tester) async {
       tester.view.physicalSize = const Size(390 * 3, 2200 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
+      final skin = P.skin;
+      P.skin = Skin.carbon;
+      addTearDown(() => P.skin = skin);
 
-      final day = DateTime(2026, 5, 20);
+      final day = DateTime.now();
       final curve = List<double?>.filled(1440, null);
       for (var m = 7 * 60; m < 19 * 60; m++) {
         curve[m] = (m - 7 * 60) / 60 * 1.4;
       }
-      await tester.pumpWidget(_frame(
-          DayStrainDetail(
-            data: DayStrainData(
-              day: day,
-              curve: curve,
-              strain: 16.8,
-              zoneMin: const [212, 96, 41, 18, 4],
-              maxHrUsed: 190,
-              peakHr: 171,
-              wornMin: 743,
-              // Under the floor, so the "not comparable to a full day" card is
-              // the one being exercised here.
-              coveragePct: 51,
-            ),
-          ),
-          Brightness.light,
-          1.0));
+      final data = DayStrainData(
+        day: day,
+        curve: curve,
+        strain: 16.8,
+        target: const (13, 17),
+        zoneMin: const [212, 96, 41, 18, 4],
+        maxHrUsed: 190,
+        peakHr: 171,
+        wornMin: 743,
+        coveragePct: 51,
+        trends: {
+          'steps': [(t: day.millisecondsSinceEpoch ~/ 1000, v: 1234.0)],
+        },
+      );
+      await tester.pumpWidget(
+          _frame(DayStrainDetail(data: data), Brightness.light, 1));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('—'), findsNothing);
       // The assumed ceiling is PRINTED, not laundered into the score.
       expect(find.textContaining('190 bpm'), findsOneWidget);
-      expect(find.textContaining('51%'), findsOneWidget);
+      final dial = find.byType(HeroDial);
+      final legacyDial = tester.widget<HeroDial>(dial);
+      expect(legacyDial.label, 'Strain');
+      expect(legacyDial.size, 280);
+      expect(find.ancestor(of: dial, matching: find.byType(Surface)),
+          findsNothing);
+      final sections = [
+        dial,
+        find.byType(ContributorsCard),
+        find.textContaining("You are in today's target range"),
+        find.text('Weekly Trends'),
+        find.text('STRAIN THROUGH THE DAY'),
+        find.textContaining('51%'),
+        find.text('Time in zones'),
+        find.text('What this is made of'),
+      ];
+      for (var i = 1; i < sections.length; i++) {
+        expect(tester.getTopLeft(sections[i - 1]).dy,
+            lessThan(tester.getTopLeft(sections[i]).dy));
+      }
+      final inline = tester.widget<InlineMetrics>(find.byType(InlineMetrics));
+      expect(inline.items.map((item) => item.$2), ['16.8', '171 bpm', '743 min']);
+      expect(find.text('0–21 scale'), findsNothing);
+      expect(find.text('Recorded effort'), findsNothing);
+      expect(find.text('Workouts and day timeline'), findsNothing);
 
       // iOS reaches 3.1x. The inline metrics row and the five-swatch zone key
       // are the two things on this screen that can overflow there.
-      await tester.pumpWidget(_frame(
-          DayStrainDetail(
-            data: DayStrainData(
-              day: day,
-              curve: curve,
-              strain: 16.8,
-              zoneMin: const [212, 96, 41, 18, 4],
-              maxHrUsed: 190,
-              peakHr: 171,
-              wornMin: 743,
-              coveragePct: 51,
-            ),
-          ),
-          Brightness.dark,
-          3.1));
+      await tester.pumpWidget(
+          _frame(DayStrainDetail(data: data), Brightness.dark, 3.1));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(_frame(
-          const DayStrainDetail(data: DayStrainData()),
+          const DayStrainDetail(
+              key: ValueKey('missing-day-strain'), data: DayStrainData()),
           Brightness.dark,
           1.0));
       await tester.pumpAndSettle();
@@ -779,6 +839,62 @@ void main() {
       expect(find.text('—'), findsNothing);
       expect(find.byType(StatusCard), findsWidgets,
           reason: 'a day with no trace has to say why, not draw a flat line');
+    });
+
+    testWidgets('WHOOP Strain shows the saved date and steps, then ends at trends',
+        (tester) async {
+      tester.view.physicalSize = const Size(320 * 3, 2400 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final skin = P.skin;
+      P.skin = Skin.whoop;
+      addTearDown(() => P.skin = skin);
+
+      const historical = '2026-05-20';
+      final steps = [
+        (t: DateTime(2026, 5, 20, 12).millisecondsSinceEpoch ~/ 1000, v: 1234.0),
+        (t: DateTime.now().millisecondsSinceEpoch ~/ 1000, v: 9876.0),
+      ];
+      await tester.pumpWidget(_frame(
+        DayStrainDetail(
+          day: historical,
+          data: DayStrainData(
+            strain: 10.8,
+            wornMin: 600,
+            coveragePct: 42,
+            trends: {'steps': steps},
+          ),
+        ),
+        Brightness.dark,
+        2.0,
+      ));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.byType(DayStrainDetail)),
+      );
+      expect(find.text(localizations.formatShortDate(DateTime.parse(historical))),
+          findsOneWidget);
+      final dial = find.byType(HeroDial);
+      final legacyDial = tester.widget<HeroDial>(dial);
+      expect(legacyDial.label, 'Strain');
+      expect(legacyDial.size, 280);
+      expect(find.ancestor(of: dial, matching: find.byType(Surface)),
+          findsNothing);
+      final contributors = find.byType(ContributorsCard);
+      expect(find.descendant(of: contributors, matching: find.text('1,234')),
+          findsOneWidget);
+      expect(find.descendant(of: contributors, matching: find.text('9,876')),
+          findsNothing);
+      final trends = find.text('Weekly Trends');
+      expect(tester.getTopLeft(contributors).dy,
+          lessThan(tester.getTopLeft(trends).dy));
+      expect(find.textContaining('42%'), findsNothing);
+      expect(find.text('Workouts and day timeline'), findsNothing);
+      expect(find.text('No minute-by-minute trace for this day'), findsNothing);
+      expect(find.text('Time in zones'), findsNothing);
+      expect(find.text('What this is made of'), findsNothing);
     });
 
     // THE MEASURED whoop-4 CASE: a day derived at v70 with 89 % wear and a

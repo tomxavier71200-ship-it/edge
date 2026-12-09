@@ -6,13 +6,20 @@
 // regression in the wiring between `HomeScreen` and `HomeData.loadForDay`
 // would actually fail this.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:openstrap_edge/cloud/cloud_sync.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/theme/theme_controller.dart';
+import 'package:openstrap_edge/ui2/profile/data.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 
@@ -21,8 +28,10 @@ import 'package:openstrap_edge/ui2/ui2.dart';
 // as `HomeData.load`'s own callers do, so the fixture has to agree with the
 // same clock or "step forward back to today" would (wrongly, for the
 // fixture's sake only) take the `loadForDay` path instead.
-final _today = todayLabel();
-final _yesterday = dayLabelOf(DateTime.now().subtract(const Duration(days: 1)));
+final _now = DateTime.now();
+final _today = todayLabel(_now);
+final _yesterday =
+    dayLabelOf(DateTime(_now.year, _now.month, _now.day - 1));
 
 /// Two distinct days, each with its own readiness/strain/steps — so a test
 /// asserting the switcher actually swapped the screen's numbers, not just
@@ -70,6 +79,33 @@ Future<void> _settle(WidgetTester t, {int n = 80}) async {
 }
 
 void main() {
+  testWidgets('Cloud status and its controls are available before band sync', (t) async {
+    SharedPreferences.setMockInitialValues({kCloudOnKey: true});
+    await Prefs.ensureLoaded();
+    addTearDown(() => Prefs.setBool(kCloudOnKey, false));
+    final app = AppState.forTesting();
+    addTearDown(app.dispose);
+    await t.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider(
+          create: (_) => ThemeController.seed(AppThemeChoice.light, Brightness.light),
+        ),
+      ],
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const Scaffold(body: HomeScreen(hour: 9)),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final status = find.text('Koop Cloud · Not synced yet');
+    expect(status, findsOneWidget);
+    await t.tap(status);
+    await t.pumpAndSettle();
+    expect(find.byType(DataScreen), findsOneWidget);
+  });
+
   testWidgets('a past day keeps its workout section even without analysis', (t) async {
     final app = AppState.forTesting();
     addTearDown(app.dispose);
@@ -129,6 +165,45 @@ void main() {
     expect(find.text('70%'), findsOneWidget);
   });
 
+  testWidgets('a slow historical read hides the previous day and can be retried',
+      (t) async {
+    final repo = _RetryPastRepo();
+    final app = AppState.forTesting()..repo = repo;
+    addTearDown(app.dispose);
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: ChangeNotifierProvider<AppState>.value(
+        value: app,
+        child: const Scaffold(body: HomeScreen(hour: 9)),
+      ),
+    ));
+    await _settle(t);
+    expect(find.text('70%'), findsOneWidget);
+
+    await t.tap(find.bySemanticsLabel('Previous day'));
+    await t.pump();
+    final selectedDay = find.descendant(
+      of: find.byType(DayNav),
+      matching: find.text(dayNavWords(_yesterday).$1),
+    );
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('70%'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    repo.firstRead.completeError(StateError('Temporary read failure'));
+    await t.pumpAndSettle();
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('70%'), findsNothing);
+    expect(find.text('No data for this day'), findsNothing);
+    expect(find.text('This day could not be read'), findsOneWidget);
+
+    await t.tap(find.text('Try again'));
+    await _settle(t);
+    expect(selectedDay, findsOneWidget);
+    expect(find.text('42%'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
   testWidgets("a day with WHOOP's imported numbers shows them, labelled",
       (t) async {
     final app = AppState.forTesting();
@@ -149,6 +224,45 @@ void main() {
     expect(find.text('42%'), findsNothing);
     expect(find.textContaining("WHOOP's numbers"), findsOneWidget);
   });
+
+  for (final (source, repo, score) in [
+    ('Koop', _Repo(), '42%'),
+    ('WHOOP', _WhoopRepo(), '44%'),
+  ]) {
+    testWidgets('a past $source Recovery ring opens its day and score', (t) async {
+      final app = AppState.forTesting()..repo = repo;
+      addTearDown(app.dispose);
+      await t.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: app),
+          ChangeNotifierProvider(
+            create: (_) => ThemeController.seed(
+              AppThemeChoice.light, Brightness.light,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: const Scaffold(body: HomeScreen(hour: 9)),
+        ),
+      ));
+      await _settle(t);
+      await t.tap(find.bySemanticsLabel('Previous day'));
+      await _settle(t);
+      await t.tap(find.text(score));
+      await _settle(t);
+
+      expect(find.byType(ReadinessDetail), findsOneWidget);
+      expect(find.text(dayNavWords(_yesterday).$1), findsOneWidget);
+      expect(find.text(score), findsOneWidget);
+      expect(find.text('70%'), findsNothing);
+      expect(
+        find.text('Imported from WHOOP'),
+        source == 'WHOOP' ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('Recovery trends'), findsOneWidget);
+    });
+  }
 
   testWidgets('a past day with nothing recorded says so, not "sync the band"',
       (t) async {
@@ -222,4 +336,14 @@ class _WhoopRepo extends _Repo {
         'resting_hr': 60,
         'whoop': {'readiness': 44.0, 'rhr': 58.0, 'strain': 13.8},
       };
+}
+
+class _RetryPastRepo extends _Repo {
+  final firstRead = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> getDayOverview(String date) =>
+      date == _yesterday && !firstRead.isCompleted
+          ? firstRead.future
+          : super.getDayOverview(date);
 }

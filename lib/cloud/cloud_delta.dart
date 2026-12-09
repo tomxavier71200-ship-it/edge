@@ -78,6 +78,50 @@ Future<String> _digest(File file) => Isolate.run(
   () async => (await sha256.bind(file.openRead()).first).toString(),
 );
 
+Future<void> _writeCloudDeltaRows(
+  Transaction txn,
+  List<String> names,
+) async {
+  for (final name in names) {
+    final oldTable = await _table(txn, 'base', name);
+    final table = await _table(txn, 'current', name);
+    if (oldTable.usesRowId != table.usesRowId) {
+      throw const FormatException('Cloud delta key changed.');
+    }
+    final fields = [
+      if (table.usesRowId) 'c.rowid AS ${_id(_rowId)}',
+      ...table.columns.map((col) => 'c.${_id(col)}'),
+    ].join(', ');
+    final changed = table.columns
+        .map((col) {
+          final id = _id(col);
+          return '(c.$id COLLATE BINARY IS NOT b.$id '
+              'OR typeof(c.$id) != typeof(b.$id))';
+        })
+        .join(' OR ');
+    final sentinel = table.usesRowId ? 'rowid' : _id(table.keys.first);
+    final removed = table.usesRowId
+        ? 'b.rowid AS ${_id(_rowId)}'
+        : table.keys.map((col) => 'b.${_id(col)}').join(', ');
+    await txn.execute('''
+      CREATE TABLE ${table.upserts} AS
+      SELECT $fields FROM current.${table.table} c
+      LEFT JOIN base.${table.table} b ON ${table.matchingKeys('c', 'b')}
+      WHERE b.$sentinel IS NULL OR $changed
+    ''');
+    await txn.execute('''
+      CREATE TABLE ${table.deletes} AS
+      SELECT $removed FROM base.${table.table} b
+      LEFT JOIN current.${table.table} c ON ${table.matchingKeys('b', 'c')}
+      WHERE c.$sentinel IS NULL
+    ''');
+    await txn.insert('delta_tables', {
+      'name': name,
+      'row_id': table.usesRowId ? 1 : 0,
+    });
+  }
+}
+
 /// Build a SQLite change file for two consistent, standalone backups. Both
 /// inputs stay read-only. False means a new full checkpoint is required.
 Future<bool> createCloudDelta(File base, File current, File delta) async {
@@ -86,7 +130,6 @@ Future<bool> createCloudDelta(File base, File current, File delta) async {
       'Cloud delta requires an existing source and new output.',
     );
   }
-  final baseDigest = await _digest(base);
   final db = await openDatabase(delta.path, singleInstance: false);
   try {
     await db.execute('ATTACH DATABASE ? AS base', [base.path]);
@@ -107,51 +150,22 @@ Future<bool> createCloudDelta(File base, File current, File delta) async {
       await txn.execute(
         'CREATE TABLE delta_meta (format INTEGER, base_sha TEXT)',
       );
+      await txn.execute(
+        'CREATE TABLE delta_tables (name TEXT PRIMARY KEY, row_id INTEGER)',
+      );
+      // Hash the immutable checkpoint while SQLite compares it. Both must
+      // finish before committing so a failed read cannot leave a usable delta.
+      late final String baseDigest;
+      await Future.wait<void>([
+        _digest(base).then((value) {
+          baseDigest = value;
+        }),
+        _writeCloudDeltaRows(txn, names),
+      ]);
       await txn.insert('delta_meta', {
         'format': _format,
         'base_sha': baseDigest,
       });
-      await txn.execute(
-        'CREATE TABLE delta_tables (name TEXT PRIMARY KEY, row_id INTEGER)',
-      );
-      for (final name in names) {
-        final oldTable = await _table(txn, 'base', name);
-        final table = await _table(txn, 'current', name);
-        if (oldTable.usesRowId != table.usesRowId) {
-          throw const FormatException('Cloud delta key changed.');
-        }
-        final fields = [
-          if (table.usesRowId) 'c.rowid AS ${_id(_rowId)}',
-          ...table.columns.map((col) => 'c.${_id(col)}'),
-        ].join(', ');
-        final changed = table.columns
-            .map((col) {
-              final id = _id(col);
-              return '(c.$id COLLATE BINARY IS NOT b.$id '
-                  'OR typeof(c.$id) != typeof(b.$id))';
-            })
-            .join(' OR ');
-        final sentinel = table.usesRowId ? 'rowid' : _id(table.keys.first);
-        final removed = table.usesRowId
-            ? 'b.rowid AS ${_id(_rowId)}'
-            : table.keys.map((col) => 'b.${_id(col)}').join(', ');
-        await txn.execute('''
-          CREATE TABLE ${table.upserts} AS
-          SELECT $fields FROM current.${table.table} c
-          LEFT JOIN base.${table.table} b ON ${table.matchingKeys('c', 'b')}
-          WHERE b.$sentinel IS NULL OR $changed
-        ''');
-        await txn.execute('''
-          CREATE TABLE ${table.deletes} AS
-          SELECT $removed FROM base.${table.table} b
-          LEFT JOIN current.${table.table} c ON ${table.matchingKeys('b', 'c')}
-          WHERE c.$sentinel IS NULL
-        ''');
-        await txn.insert('delta_tables', {
-          'name': name,
-          'row_id': table.usesRowId ? 1 : 0,
-        });
-      }
     });
     return true;
   } finally {

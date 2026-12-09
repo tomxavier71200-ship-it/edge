@@ -62,6 +62,20 @@ void main() {
           home: Scaffold(body: child),
         );
 
+    testWidgets('the newest saved past day keeps its actual date', (tester) async {
+      final skin = P.skin;
+      P.skin = Skin.whoop;
+      addTearDown(() => P.skin = skin);
+      const days = ['2026-08-16', '2026-08-15'];
+      await tester.pumpWidget(frame(DayNav(
+        day: days.first,
+        days: days,
+        onDay: (_) {},
+      )));
+      expect(find.text(dayNavWords(days.first).$2), findsOneWidget);
+      expect(find.text('TODAY'), findsNothing);
+    });
+
     testWidgets('one day is nowhere to go, so it renders nothing',
         (tester) async {
       await tester.pumpWidget(frame(DayNav(

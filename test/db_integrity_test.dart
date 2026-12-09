@@ -245,6 +245,80 @@ void main() {
     expect(await LocalDb.cloudDataMark(), isNot(analyzed));
   });
 
+  test('a journal entry or wrist count correction makes Cloud due', () async {
+    const day = '2026-08-04';
+    final at = DateTime.parse('${day}T12:00');
+    final before = await LocalDb.cloudDataMark();
+    await LocalDb.putJournal(day, '[]', 'Journal edit');
+    final journaled = await LocalDb.cloudDataMark();
+    expect(journaled, isNot(before));
+
+    final eventTs = at.millisecondsSinceEpoch ~/ 1000;
+    expect(await LocalDb.recordCigarette(eventTs), isTrue);
+    final recorded = await LocalDb.cloudDataMark();
+    expect(recorded, isNot(journaled));
+    expect(await LocalDb.recordCigarette(eventTs), isFalse);
+    expect(await LocalDb.cloudDataMark(), recorded);
+
+    await LocalDb.adjustCigaretteCount(day, -1);
+    expect(await LocalDb.cloudDataMark(), isNot(recorded));
+  });
+
+  test('manual sleep and lab corrections advance the cloud change mark', () async {
+    const day = '2026-08-05';
+    final before = await LocalDb.cloudDataMark();
+    await LocalDb.putSleepOverride(
+      dayId: day,
+      onsetTs: 1000,
+      offsetTs: 2000,
+      source: 'manual',
+    );
+    final edited = await LocalDb.cloudDataMark();
+    expect(edited, isNot(before));
+    await LocalDb.deleteSleepOverride(day);
+    final reverted = await LocalDb.cloudDataMark();
+    expect(reverted, isNot(edited));
+
+    await LocalDb.putLabResult(
+      marker: 'test-marker', takenOn: day, value: 10, unit: 'mg/dL',
+    );
+    final logged = await LocalDb.cloudDataMark();
+    expect(logged, isNot(reverted));
+    await LocalDb.deleteLabResult('test-marker', day);
+    expect(await LocalDb.cloudDataMark(), isNot(logged));
+  });
+
+  test('a restored journal advances the receiving phone’s own revision', () async {
+    const revision = 'cloud_manual_revision';
+    const day = '2026-08-06';
+    await LocalDb.putJournal('2026-08-07', '[]', 'Local note');
+    final before = int.parse((await LocalDb.getCursor(revision))!);
+
+    final path = p.join(await databaseFactory.getDatabasesPath(),
+        'cloud-journal-donor.db');
+    await databaseFactory.deleteDatabase(path);
+    addTearDown(() => databaseFactory.deleteDatabase(path));
+    final donor = await databaseFactory.openDatabase(path);
+    try {
+      await donor.execute('CREATE TABLE sync_cursor '
+          '(name TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)');
+      await donor.insert('sync_cursor', {
+        'name': revision, 'value': '10000', 'updated_at': 1,
+      });
+      await donor.execute('CREATE TABLE journal '
+          '(date TEXT PRIMARY KEY, tags_json TEXT, note TEXT, updated_at INTEGER)');
+      await donor.insert('journal', {
+        'date': day, 'tags_json': '[]', 'note': 'Restored note', 'updated_at': 1,
+      });
+    } finally {
+      await donor.close();
+    }
+
+    await LocalDb.importFromDbFile(path);
+    expect(await LocalDb.getCursor(revision), '${before + 1}');
+    expect((await LocalDb.journalRows()).any((row) => row['date'] == day), isTrue);
+  });
+
   test('an older backup cannot replace a user-corrected workout window', () async {
     final row = <String, Object?>{
       'id': 'corrected-workout',

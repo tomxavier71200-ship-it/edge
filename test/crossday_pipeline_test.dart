@@ -489,6 +489,132 @@ void main() {
 
 void _wiredFamilies() {
   group('SLP-08 — the SRI pairs name their two nights', () {
+    test('only adjacent calendar dates contribute to regularity', () {
+      List<Map<String, dynamic>> nights(List<int> dates) => [
+        for (final day in dates)
+          {
+            'date': '2026-01-0$day',
+            'hypnogram': [
+              {
+                'start': DateTime(2026, 1, day, 1).millisecondsSinceEpoch ~/ 1000,
+                'end': DateTime(2026, 1, day, 5).millisecondsSinceEpoch ~/ 1000,
+                'stage': 'light',
+              },
+            ],
+          },
+      ];
+      final regularity = buildCrossDayBundle(nights([1, 3, 4, 6]), const {})
+          ['regularity'] as Map;
+      final value = regularity['value'] as Map;
+      expect(value['cases'], 240);
+      final pair = (value['pairs'] as List).single as Map;
+      expect(pair['prev_date'], '2026-01-03');
+      expect(pair['date'], '2026-01-04');
+
+      final scattered = buildCrossDayBundle(nights([1, 3, 5, 7]), const {})
+          ['regularity'] as Map;
+      expect(scattered['value'], '—');
+    });
+
+    test('full local days of wear contribute recorded waking minutes', () {
+      final days = _synthDays(4);
+      int at(int day, [int hour = 0]) =>
+          DateTime(2026, 1, day, hour).millisecondsSinceEpoch ~/ 1000;
+      for (var i = 0; i < days.length; i++) {
+        final day = i + 1;
+        final onsetHour = i.isEven ? 1 : 3;
+        days[i]['wear'] = {
+          'segments': [{'start': at(day), 'end': at(day + 1), 'on': true}],
+        };
+        days[i]['hypnogram'] = [
+          {
+            'start': at(day, onsetHour),
+            'end': at(day, onsetHour + 4),
+            'stage': 'light',
+          },
+        ];
+      }
+
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      final value = regularity['value'] as Map;
+      expect(value['cases'], 3 * 1440);
+      expect(value['sri'], closeTo(200 * 1200 / 1440 - 100, 0.000001));
+    });
+
+    test('a wear interval crossing the repeated hour marks only elapsed minutes',
+        () {
+      final days = _synthDays(4);
+      int at(int day, [int hour = 0]) =>
+          DateTime(2024, 10, day, hour).millisecondsSinceEpoch ~/ 1000;
+      // When run in Europe/Berlin, 02:45 summer time to 02:15 winter time.
+      // The same instant interval has 30 covered clock bins in UTC too.
+      final start =
+          DateTime.utc(2024, 10, 27, 0, 45).millisecondsSinceEpoch ~/ 1000;
+      final end =
+          DateTime.utc(2024, 10, 27, 1, 15).millisecondsSinceEpoch ~/ 1000;
+      final localWear = DateTime.fromMillisecondsSinceEpoch(start * 1000);
+      final sleepHour = (localWear.hour + 8) % 24;
+      for (var i = 0; i < days.length; i++) {
+        final day = 25 + i;
+        days[i]['wear'] = {
+          'segments': [
+            {
+              'start': day == 27 ? start : at(day),
+              'end': day == 27 ? end : at(day + 1),
+              'on': true,
+            },
+          ],
+        };
+        days[i]['hypnogram'] = [
+          {
+            'start': at(day, sleepHour),
+            'end': at(day, sleepHour + 4),
+            'stage': 'light',
+          },
+        ];
+      }
+
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      final pairs = (regularity['value'] as Map)['pairs'] as List;
+      expect(pairs.map((pair) => (pair as Map)['cases']), [1440, 270, 270]);
+    });
+
+    test('unobserved minutes never count toward the four measured nights', () {
+      final days = _synthDays(8);
+      for (final day in days) {
+        day.remove('tst_min');
+        ((day['hypnogram'] as List).single as Map)['stage'] = 'unobserved';
+      }
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      expect(regularity['value'], '—');
+    });
+
+    test('an unobserved stage masks wear for clock-aligned sleep agreement', () {
+      final days = _synthDays(8);
+      for (var i = 0; i < days.length; i++) {
+        final day = days[i];
+        final start = day['onset_sec'] as int;
+        final end = day['wake_sec'] as int;
+        final middle = start + 4 * 3600;
+        day['wear'] = {
+          'segments': [{'start': start, 'end': end, 'on': true}],
+        };
+        day['hypnogram'] = [
+          {'start': start, 'end': middle, 'stage': 'light'},
+          {
+            'start': middle,
+            'end': end,
+            'stage': i.isEven ? 'unobserved' : 'wake',
+          },
+        ];
+      }
+      final regularity = buildCrossDayBundle(days, const {})['regularity'] as Map;
+      final pairs = ((regularity['value'] as Map)['pairs'] as List).cast<Map>();
+      expect(pairs, hasLength(days.length - 1));
+      expect(pairs.map((pair) => pair['sri']), everyElement(100));
+      expect(pairs.map((pair) => pair['cases']), everyElement(240));
+    });
+
     test('every emitted pair resolves to the day before and the day itself',
         () {
       final days = _synthDays(30);

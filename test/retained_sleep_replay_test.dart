@@ -11,7 +11,10 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/ui2/activity/day_strain.dart' show DayStrainData;
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show HomeData;
+import 'package:openstrap_edge/ui2/screens/readiness_detail.dart'
+    show ReadinessData;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +23,7 @@ void main() {
       ?.split(',')
       .toSet();
   test(
-    'historical reanalysis preserves edits and serves one sleep result everywhere',
+    'historical reanalysis preserves edits and serves consistent daily scores',
     () async {
       final original = File(source!);
       final originalStat = await original.stat();
@@ -50,21 +53,30 @@ void main() {
         "OR source NOT IN ('auto','detected') ORDER BY id",
       );
       final edits = await edited();
+      Future<List<Map<String, Object?>>> sleepEdits() =>
+          db.query('sleep_override', orderBy: 'day_id');
+      final overrides = await sleepEdits();
       final before = {
         for (final day in days!) day: await LocalDb.dayResult(day),
       };
+      // The export has no profile. Use fixture inputs to exercise the Strain
+      // calculation, without treating its result as the wearer's reference.
+      const profile = Profile(ageYears: 30, sex: 'm');
       final count = await DerivationEngine().runDays(
-        const Profile(),
+        profile,
         days,
         force: true,
       );
       expect(count, days.length);
-      final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+      final repo = LocalRepositoryImpl(getProfileMap: profile.toMap);
+      var strainScores = 0;
+      var recoveryScores = 0;
       for (final day in days) {
         final row = (await LocalDb.dayResult(day))!;
         expect(row['algo_version'], kAlgoVersion);
         final payload = jsonDecode(row['payload_json'] as String) as Map;
         final accounting = payload['sleep']['accounting']['value'] as Map;
+        final scalars = payload['scalars'] as Map;
         final minutes = (accounting['tst_sec'] as num) / 60;
         final night = await repo.getDaySleepV2(day);
         final home = await HomeData.loadForDay(repo, day);
@@ -79,6 +91,30 @@ void main() {
           reason: 'historical scores must follow the recalculated night',
         );
         expect(home.sleepPerf.value, performance);
+
+        final strain = scalars['strain'] as num?;
+        final strainDetail = await DayStrainData.load(repo, date: day);
+        expect(strainDetail.day, DateTime.parse(day));
+        expect(strainDetail.strain, strain);
+        expect(await LocalDb.metricValueOn(day, 'strain'), strain);
+        expect(home.strain.value, strain);
+        if (strain != null) {
+          expect(strain, inInclusiveRange(0, 21));
+          strainScores++;
+        }
+
+        final recovery = scalars['readiness'] as num?;
+        final recoveryDetail = await ReadinessData.load(repo, day: day);
+        expect(await LocalDb.metricValueOn(day, 'readiness'), recovery);
+        expect(recoveryDetail.readiness.value, recovery);
+        expect(home.readiness.value, recovery);
+        expect(recoveryDetail.early.value,
+            home.readinessEarly.value ?? home.readinessRough.value);
+        if (recovery != null) {
+          expect(recovery, inInclusiveRange(0, 100));
+          recoveryScores++;
+        }
+
         if (before[day] case final prior?) {
           final oldWindow = jsonDecode(prior['window_json'] as String) as Map;
           final newWindow = jsonDecode(row['window_json'] as String) as Map;
@@ -109,7 +145,11 @@ void main() {
           );
         }
       }
+      debugPrint(
+        'Replay computed $strainScores Strain and $recoveryScores full Recovery scores.',
+      );
       expect(await edited(), edits);
+      expect(await sleepEdits(), overrides);
       final afterStat = await original.stat();
       expect(afterStat.size, originalStat.size);
       expect(afterStat.modified, originalStat.modified);

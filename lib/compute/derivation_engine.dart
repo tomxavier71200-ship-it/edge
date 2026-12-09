@@ -60,12 +60,12 @@ import 'derive_prepare.dart';
 import 'onehz_pipeline.dart';
 import 'step_cadence.dart';
 import 'profile.dart';
-import 'bout_trim.dart' show trimGaitEdges;
+import 'bout_trim.dart' show kTrimMinMinutes, trimGaitEdges;
 import 'cycling_review.dart';
 import 'quiet_level.dart' show personalQuietHrr;
 import 'substrate.dart';
 import 'whoop_calibration.dart'
-    show whoopDayStrain, whoopStrainCurve, whoopStrainLoad;
+    show strainRecordedMinutes, whoopDayStrain, whoopStrainCurve, whoopStrainLoad;
 import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 
 /// Analytics/bundle version — bump to force a recompute of non-finalized days.
@@ -1931,7 +1931,16 @@ import 'workout_autolog.dart' show kAutoLogWorkoutsKey;
 // and from the non-overlapping nightly RMSSD fallback when stages are available.
 // 130 -> 131: recover an earlier overnight onset supported by wrist angle,
 // measured HR and step evidence when the main detector misses the first block.
-const int kAlgoVersion = 131;
+// 131 -> 132: keep workout pulse evidence independent of the step counter and
+// enforce the workout trim minimum after clipping to precise bout endpoints.
+// 132 -> 133: Exclude explicitly missing epochs from sleep regularity and
+// give day strain its recorded time instead of credit for gaps in coverage.
+// 133 -> 134: Use saved sleep windows from before the target day to set the
+// habitual midsleep prior, including the flat format written by derivation.
+// 134 -> 135: Use observed clock minutes from neighboring dates for sleep
+// regularity, break restlessness across outages, require tonight's HRV for
+// clinical HRV-based Recovery, and keep cycle strain on exact recorded time.
+const int kAlgoVersion = 135;
 
 /// How far back a measured nocturnal resting HR may anchor a day's strain
 /// when that day's own night was not recorded.
@@ -2182,8 +2191,9 @@ const int _headlineFreezeMarginSec = 60 * 60;
 ///
 /// - Not yet a complete overnight → no pin (the headline tracks the live value).
 /// - First complete overnight → pin the live value.
-/// - Later same-day looks → keep the FIRST pin (the whole point: no daytime
-///   drift — a re-derive that would RAISE or LOWER the score is ignored).
+/// - Routine same-day looks → keep the first pin, even if the score drifts.
+/// - A user sleep correction → use the corrected score, or stop pinning if
+///   the corrected night no longer has a complete, scorable result.
 /// - A new day → the prior day's pin no longer applies; re-pins once the new
 ///   day's overnight completes.
 @visibleForTesting
@@ -2192,8 +2202,9 @@ const int _headlineFreezeMarginSec = 60 * 60;
   required bool overnightComplete,
   required int? liveReadiness,
   required ({String day, int value})? current,
+  bool refresh = false,
 }) {
-  if (current != null && current.day == today) return current; // pinned; hold
+  if (!refresh && current != null && current.day == today) return current;
   if (overnightComplete && liveReadiness != null) {
     return (day: today, value: liveReadiness); // first complete settle → pin
   }
@@ -2748,19 +2759,26 @@ class DerivationEngine {
   /// passes could then derive the same day at once, and `partial`/`finalized`
   /// are decided before the write transaction, so the slower one's PARTIAL row
   /// could land on top of the faster one's complete row.
-  static bool _running = false;
+  static Completer<void>? _activeRun;
+  static bool get _running => _activeRun != null;
   bool get running => _running;
+
+  static void _finishRun() {
+    final finished = _activeRun!;
+    _activeRun = null;
+    finished.complete();
+  }
 
   /// Run [body] under the process-wide derivation lock, returning [busy]
   /// unchanged if a pass is already in flight. Only for entry points that do
   /// NOT call another locked entry point (which would deadlock-by-skip).
   static Future<T> _withRunLock<T>(T busy, Future<T> Function() body) async {
     if (_running) return busy;
-    _running = true;
+    _activeRun = Completer<void>();
     try {
       return await body();
     } finally {
-      _running = false;
+      _finishRun();
     }
   }
   final Map<String, dynamic> _diag = {
@@ -2802,7 +2820,7 @@ class DerivationEngine {
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     final startedAt = DateTime.now().millisecondsSinceEpoch;
     _diag
       ..['running'] = true
@@ -3048,7 +3066,7 @@ class DerivationEngine {
       } catch (e) {
         _log('[derive] strain rescale failed (kept old values): $e');
       }
-      _running = false;
+      _finishRun();
       final finishedAt = DateTime.now().millisecondsSinceEpoch;
       _diag
         ..['running'] = false
@@ -3065,11 +3083,22 @@ class DerivationEngine {
     Profile profile,
     Set<String> days, {
     bool force = true,
+    bool waitForTurn = false,
+    bool refreshFrozenRecovery = false,
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (days.isEmpty) return 0;
+    if (waitForTurn) {
+      // A user correction needs a new read of its saved inputs. The pass that
+      // already holds the lock may have read the date before the edit landed.
+      var active = _activeRun;
+      while (active != null) {
+        await active.future;
+        active = _activeRun;
+      }
+    }
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     final startedAt = DateTime.now().millisecondsSinceEpoch;
     _diag
       ..['running'] = true
@@ -3126,7 +3155,13 @@ class DerivationEngine {
           final prepared = await _prepareTargetDay(dayId);
           if (prepared != null) {
             _diag['prepared_days'] = (_diag['prepared_days'] as int) + 1;
-            await _derivePreparedDay(prepared, profile, dataNowSec, history);
+            await _derivePreparedDay(
+              prepared,
+              profile,
+              dataNowSec,
+              history,
+              refreshFrozenRecovery: refreshFrozenRecovery,
+            );
             done++;
             _diag['done_days'] = done;
           } else {
@@ -3181,7 +3216,7 @@ class DerivationEngine {
         ..['stage'] = 'idle'
         ..['finished_at'] = finishedAt
         ..['duration_ms'] = finishedAt - startedAt;
-      _running = false;
+      _finishRun();
     }
   }
 
@@ -3415,7 +3450,9 @@ class DerivationEngine {
     // ~36 h of substrate, so without the STORED windows the prior can never
     // fire in production and every night is anchored to the 03:30 cold start.
     // Read on main (the DB lives here) and capture into the worker.
-    final priorSleep = await _storedSleepHistory(excludeDay: dayId);
+    final priorSleep = override == null
+        ? await _storedSleepHistory(dayId)
+        : const <({int startSec, int endSec, String dayKey})>[];
     // Cancellable + TIMED OUT. This site previously used a bare `Isolate.run`
     // with no timeout at all, so a hung staging pass never completed its future
     // — `_running` stayed true and `DeriveScheduler._drain` never returned, i.e.
@@ -3670,30 +3707,20 @@ class DerivationEngine {
   /// bundle decode. Days with no window contribute nothing; the prior itself
   /// abstains below 14 distinct days.
   ///
-  /// [excludeDay] drops the day being staged: its stored window is the PREVIOUS
-  /// derive's answer for the very question being asked, and a re-derive that
-  /// reads its own last answer back is not reproducible.
+  /// [targetDay] and later nights cannot inform a historical night's prior.
   Future<List<({int startSec, int endSec, String dayKey})>>
-  _storedSleepHistory({int days = 60, String? excludeDay}) async {
+  _storedSleepHistory(String targetDay) async {
     final out = <({int startSec, int endSec, String dayKey})>[];
     try {
-      for (final r in await LocalDb.sleepWindowRows(days)) {
-        final dayKey = r['day_id'] as String?;
-        if (dayKey == null || dayKey.isEmpty || dayKey == excludeDay) continue;
-        final raw = r['window_json'];
-        if (raw is! String || raw.isEmpty) continue;
-        final decoded = jsonDecode(raw);
-        // `value` is the string '—' on a night with no sleep — only a Map when
-        // a window was actually found.
-        final v = decoded is Map ? decoded['value'] : null;
-        if (v is! Map) continue;
-        final onsetMs = (v['onset_ms'] as num?)?.toDouble();
-        final offsetMs = (v['offset_ms'] as num?)?.toDouble();
-        if (onsetMs == null || offsetMs == null) continue;
-        final startSec = (onsetMs / 1000).round();
-        final endSec = (offsetMs / 1000).round();
-        if (startSec <= 0 || endSec <= startSec) continue;
-        out.add((startSec: startSec, endSec: endSec, dayKey: dayKey));
+      for (final row in await LocalDb.sleepWindowRows(60, beforeDay: targetDay)) {
+        final dayKey = row['day_id'] as String?;
+        final window = decodeSavedSleepWindow(row['window_json']);
+        if (dayKey == null || dayKey.isEmpty || window == null) continue;
+        out.add((
+          startSec: (window.onsetMs / 1000).round(),
+          endSec: (window.offsetMs / 1000).round(),
+          dayKey: dayKey,
+        ));
       }
     } catch (e) {
       _log('sleep history for midsleep prior FAILED/skipped: $e');
@@ -4146,7 +4173,7 @@ class DerivationEngine {
     void Function(String day, int index, int total)? onDayDone,
   }) async {
     if (_running) return 0;
-    _running = true;
+    _activeRun = Completer<void>();
     try {
       // Baseline gate: compute the CURRENT signature and compare to the stored
       // one. Unchanged → nothing to refresh; bail cheaply (no redundant writes).
@@ -4237,7 +4264,7 @@ class DerivationEngine {
       return 0;
     } finally {
       await _runStorageHousekeeping();
-      _running = false;
+      _finishRun();
     }
   }
 
@@ -4424,6 +4451,7 @@ class DerivationEngine {
     int dataNowSec,
     _BaselineHistoryCache history, {
     bool forceFinalize = false,
+    bool refreshFrozenRecovery = false,
   }) async {
     final daySub = day.daySub;
     final sleepSub = day.sleepSub;
@@ -4936,9 +4964,10 @@ class DerivationEngine {
         scMap['cycle_strain'] = cycleStrain(
           tstMin: scMap['tst_min'] as num?,
           load: scMap['strain_load'] as num?,
-          wornMin: scMap['worn_min'] as num?,
+          wornMin: scMap['strain_recorded_min'] as num?,
           prevLoad: await LocalDb.metricValueOn(prev, 'strain_load'),
-          prevWornMin: await LocalDb.metricValueOn(prev, 'worn_min'),
+          // Legacy wear counts a minute bucket even for one recorded second.
+          prevWornMin: await LocalDb.metricValueOn(prev, 'strain_recorded_min'),
         );
       }
 
@@ -5149,6 +5178,7 @@ class DerivationEngine {
         // The zone load under the strain, and the strain of the cycle still
         // running on a day with no night of its own (see `cycle_strain`).
         'strain_load': sc('strain_load'),
+        'strain_recorded_min': sc('strain_recorded_min'),
         'cycle_strain': sc('cycle_strain'),
         // `strain_effort`, `spo2` and `odi_per_hour` used to be listed here.
         // Nothing in the tree ever produced them (12 rows, 0 values per key on
@@ -5227,7 +5257,12 @@ class DerivationEngine {
       'derived ${day.date} v$kAlgoVersion '
       '(sleep=${day.sleepOffsetSec > day.sleepOnsetSec}, final=$finalized)',
     );
-    await _maybeFreezeHeadlineReadiness(day, dataNowSec, sc('readiness'));
+    await _maybeFreezeHeadlineReadiness(
+      day,
+      dataNowSec,
+      sc('readiness'),
+      refresh: refreshFrozenRecovery,
+    );
   }
 
   /// Pin today's morning readiness headline once its overnight is genuinely
@@ -5237,23 +5272,30 @@ class DerivationEngine {
   Future<void> _maybeFreezeHeadlineReadiness(
     PreparedDerivationDay day,
     int dataNowSec,
-    double? readiness,
-  ) async {
+    double? readiness, {
+    required bool refresh,
+  }) async {
     // Only today's headline is pinned. Historical/backfill + imported days never
     // reach the Today hero, and imports are immutable snapshots anyway.
     if (day.date != todayLabel()) return;
     final hasSleep = day.sleepOffsetSec > day.sleepOnsetSec;
-    if (!hasSleep) return;
+    if (!hasSleep && !refresh) return;
     final overnightComplete =
-        dataNowSec >= day.sleepOffsetSec + _headlineFreezeMarginSec;
+        hasSleep && dataNowSec >= day.sleepOffsetSec + _headlineFreezeMarginSec;
     final current = await LocalDb.frozenHeadline();
     final next = nextFrozenHeadline(
       today: day.date,
       overnightComplete: overnightComplete,
       liveReadiness: readiness?.round(),
       current: current,
+      refresh: refresh,
     );
-    if (next == null) return;
+    if (next == null) {
+      if (refresh && current?.day == day.date) {
+        await LocalDb.deleteCursor(LocalDb.kFrozenHeadlineCursor);
+      }
+      return;
+    }
     // Already pinned to this exact value → skip the redundant write.
     if (current != null &&
         current.day == next.day &&
@@ -5977,8 +6019,8 @@ class DerivationEngine {
 
   /// The strain of the WHOOP cycle still running on a day with no night of
   /// its own ([tstMin] null): this day's zone load and the day before's, on
-  /// the one formula, worn time capped at a day. Null on a day with its own
-  /// night, or when either day has no load to add.
+  /// the one formula, recorded time capped at a day. Null on a day with its
+  /// own night, or when either day's zone load or recorded time is missing.
   @visibleForTesting
   static double? cycleStrain({
     required num? tstMin,
@@ -6600,6 +6642,7 @@ class DerivationEngine {
     final strain = (wake['strain'] as num?)?.toDouble();
     scMap?['strain'] = strain;
     scMap?['strain_load'] = (wake['strain_load'] as num?)?.toDouble();
+    scMap?['strain_recorded_min'] = (wake['strain_recorded_min'] as num?)?.toDouble();
     final calories = (wake['calories'] as num?)?.toDouble();
     if (calories != null) scMap?['calories'] = calories;
     final steps = (wake['steps'] as num?)?.toDouble();
@@ -7105,6 +7148,7 @@ class DerivationEngine {
     // The zone load under [strain], kept so a day with no night of its own
     // can be scored together with the day before it (`cycle_strain`).
     double? strainLoad;
+    double? strainRecordedMin;
     // Why each absent activity figure is absent, in the order the gates below
     // apply. Absence is never a bare nothing here: the day carries its own
     // reason PER FIGURE so every caller can say what is missing instead of
@@ -7201,19 +7245,20 @@ class DerivationEngine {
           // envelope are one number. Gated on Koop's scorer the same way.
           final load = whoopStrainLoad(strainHr, rhrForTrimp, hrMax,
               sampleDurationMin: 1 / 60);
-          final worn = (wear['worn_min'] as num?)?.toDouble();
           if (score.present) {
-            strain = load == null || worn == null
-                ? score.value
-                : whoopDayStrain(load: load, wornMin: worn);
-            if (load != null && worn != null) {
+            if (load == null) {
+              strain = score.value;
+            } else {
+              final recordedMin = strainRecordedMinutes(daySub.tsSec);
+              strain = whoopDayStrain(load: load, wornMin: recordedMin);
               strainLoad = load;
+              strainRecordedMin = recordedMin;
               strainCurve = whoopStrainCurve(
                   [for (final i in strainSeconds) daySub.tsSec[i]],
                   strainHr,
                   rhrForTrimp,
                   hrMax,
-                  worn, sampleDurationMin: 1 / 60);
+                  recordedMin, sampleDurationMin: 1 / 60);
             }
           }
         }
@@ -7304,6 +7349,7 @@ class DerivationEngine {
       'strain': strain,
       'strain_curve': strainCurve,
       'strain_load': strainLoad,
+      'strain_recorded_min': strainRecordedMin,
       // Machine-readable reason `strain` is null (see `strainAbsent`). Null
       // when a strain WAS produced.
       'strain_absent': strain == null ? strainAbsent : null,
@@ -7951,18 +7997,24 @@ class DerivationEngine {
   /// Nocturnal restlessness from sleep-window orientation change: minutes with
   /// movement, number of distinct movement bouts, longest still stretch (min).
   static Map<String, dynamic> _restlessness(Substrate s) {
+    const absent = <String, dynamic>{
+      'restless_min': null,
+      'movement_bouts': null,
+      'longest_still_min': null,
+    };
     final n = s.length;
-    if (n < 60) {
-      return {
-        'restless_min': null,
-        'movement_bouts': null,
-        'longest_still_min': null,
-      };
-    }
+    if (n < 60) return absent;
+    final cadence = ana.sampleCadenceSeconds([
+      for (final second in s.tsSec) second.toDouble(),
+    ]);
+    if (cadence == null) return absent;
     const moveDeg = 5.0;
     final byMinMove = <int, int>{}, byMinTot = <int, int>{};
     for (var i = 1; i < n; i++) {
-      // Absent accel is not stillness — see _activeMinutes.
+      // Use the cadence estimator's 2× tolerance for ordinary timing jitter.
+      // An angle change across a longer interruption is unobserved movement.
+      final elapsed = s.tsSec[i] - s.tsSec[i - 1];
+      if (elapsed <= 0 || elapsed > cadence * 2) continue;
       if (!s.accelPresentAt(i) || !s.accelPresentAt(i - 1)) continue;
       final m = s.tsSec[i] ~/ 60;
       byMinTot[m] = (byMinTot[m] ?? 0) + 1;
@@ -7977,16 +8029,16 @@ class DerivationEngine {
     // the `n < 60` gate above and then skips every second, and returning the
     // zeros below claims a perfectly still, unbroken night measured from
     // nothing. Same answer as the thin-data branch: absent.
-    if (keys.isEmpty) {
-      return {
-        'restless_min': null,
-        'movement_bouts': null,
-        'longest_still_min': null,
-      };
-    }
+    if (keys.isEmpty) return absent;
     var restless = 0, bouts = 0, longestStill = 0, curStill = 0;
     var prevMoved = false;
+    var prevMinute = keys.first - 1;
     for (final m in keys) {
+      if (m != prevMinute + 1) {
+        prevMoved = false;
+        curStill = 0;
+      }
+      prevMinute = m;
       final moved = (byMinMove[m] ?? 0) / (byMinTot[m] ?? 1) >= 0.20;
       if (moved) {
         restless++;
@@ -8772,12 +8824,12 @@ class DerivationEngine {
         prevAz = s.az[i];
         prevAccelTs = t;
       }
-      final c = s.stepCounterAt(i);
-      if (c == null) continue;
       if (s.hr[i] > 0) {
         hrSum[m] += s.hr[i];
         hrCount[m]++;
       }
+      final c = s.stepCounterAt(i);
+      if (c == null) continue;
       if (m == prevMinute && prevCounter != null && prevTs != null) {
         final delta = boundedStepCounterDelta(
           previous: prevCounter,
@@ -8840,6 +8892,7 @@ class DerivationEngine {
     if (cut == null) return b;
     final start = math.max(b.startSec, cutOrigin + cut.first * 60);
     final end = math.min(b.endSec, cutOrigin + cut.end * 60);
+    if (end - start < kTrimMinMinutes * 60) return b;
     var sum = 0, n = 0, peak = 0;
     for (var i = 0; i < s.length; i++) {
       final t = s.tsSec[i];
@@ -8887,12 +8940,12 @@ class DerivationEngine {
         motionSum[m] += math.sqrt(dx * dx + dy * dy + dz * dz);
         motionCount[m]++;
       }
-      final c = s.stepCounterAt(i);
-      if (c == null) continue;
       if (s.hr[i] > 0) {
         hrSum[m] += s.hr[i];
         hrCount[m]++;
       }
+      final c = s.stepCounterAt(i);
+      if (c == null) continue;
       if (m == prevMinute && prevCounter != null && prevTs != null) {
         final delta = boundedStepCounterDelta(
           previous: prevCounter,

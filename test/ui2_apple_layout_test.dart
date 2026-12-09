@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:openstrap_edge/ble/ble_state.dart' show bandStatusFor;
+import 'package:openstrap_edge/data/day_label.dart' show dayLabelOf;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/locale_controller.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
@@ -44,6 +45,14 @@ void phone(WidgetTester t, double width) {
   addTearDown(t.view.reset);
 }
 
+List<String> _homeDays() {
+  final now = DateTime.now();
+  return [
+    dayLabelOf(now),
+    dayLabelOf(DateTime(now.year, now.month, now.day - 1)),
+  ];
+}
+
 void main() {
   setUpAll(loadAppFonts);
   tearDown(() => P.skin = Skin.carbon);
@@ -57,6 +66,7 @@ void main() {
             P.skin = Skin.whoop;
             phone(t, width);
             final selected = <String>[];
+            final days = _homeDays();
             await t.pumpWidget(
               frame(
                 HomeHeader(
@@ -76,8 +86,8 @@ void main() {
                     onTap: () {},
                   ),
                   day: DayNav(
-                    day: '2026-08-16',
-                    days: const ['2026-08-16', '2026-08-15'],
+                    day: days.first,
+                    days: days,
                     onDay: selected.add,
                   ),
                 ),
@@ -106,7 +116,7 @@ void main() {
               expect(size.height, greaterThanOrEqualTo(S.tap));
             }
             await t.tap(find.bySemanticsLabel('Previous day'));
-            expect(selected, ['2026-08-15']);
+            expect(selected, [days.last]);
           },
         );
       }
@@ -137,6 +147,7 @@ void main() {
   ) async {
     P.skin = Skin.whoop;
     phone(t, 390);
+    final days = _homeDays();
     await t.pumpWidget(
       MaterialApp(
         theme: buildTheme(
@@ -169,8 +180,8 @@ void main() {
                       onTap: () {},
                     ),
                     day: DayNav(
-                      day: '2026-08-16',
-                      days: const ['2026-08-16', '2026-08-15'],
+                      day: days.first,
+                      days: days,
                       onDay: (_) {},
                     ),
                   ),
