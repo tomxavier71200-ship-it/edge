@@ -2,6 +2,18 @@
 
 Updated 2026-12-06. Read this with `AGENTS.md`, then only the files relevant to the task.
 
+## WHOOP layout across theme colors
+
+Settings → App style has independent controls for WHOOP mode and Theme
+colors. The mode works across all seven palettes and keeps the selected
+accent, ring style, spacing, and text size. On upgrade, the previously
+visible layout and palette are preserved. Cards and charts use the selected
+palette and repaint when its colors change.
+
+198 focused tests passed with 32 unavailable golden fixtures skipped.
+They covered the Settings flow at 320 points with large text, palette changes
+with the Health tab open, restart persistence, and legacy preferences.
+
 ## Sleep, Strain, and Recovery calculation corrections
 
 Algorithm 135 includes recorded waking minutes in Sleep Regularity, respects
