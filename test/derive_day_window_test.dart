@@ -15,7 +15,6 @@
 //    clothes, against the never-impute contract the rest of the layer keeps.
 
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -23,7 +22,6 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/substrate.dart';
-import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 
 /// A flat 1 Hz substrate over [durSec] starting at [startSec], HR [hr].
@@ -190,143 +188,6 @@ void main() {
             reason: 'each block converts at ITS OWN instant, not one frozen '
                 'offset for the whole history (the DST bypass)');
       }
-    });
-  });
-
-  test('historical automatic sleep uses saved windows before its wake day',
-      () async {
-    const targetDay = '2026-01-15';
-    int at(int hour, [int minute = 0]) =>
-        DateTime(2026, 1, 15, hour, minute).millisecondsSinceEpoch ~/ 1000;
-
-    Future<String> saveWindow(DateTime date, {required bool earlier}) async {
-      final window = {
-        'onset_ms': DateTime(date.year, date.month, date.day,
-                earlier ? 0 : 6, 30)
-            .millisecondsSinceEpoch,
-        'offset_ms': DateTime(date.year, date.month, date.day,
-                earlier ? 4 : 10, 30)
-            .millisecondsSinceEpoch,
-      };
-      final encoded = jsonEncode(window);
-      await LocalDb.putDayResult(
-        dayId: dayLabelOf(date),
-        algoVersion: 133,
-        payloadJson: '{}',
-        windowJson: encoded,
-        finalized: true,
-      );
-      return encoded;
-    }
-
-    final earlierWindow = await saveWindow(
-      DateTime(2026, 1, 1),
-      earlier: false,
-    );
-    for (var day = 2; day <= 14; day++) {
-      await saveWindow(DateTime(2026, 1, day), earlier: false);
-    }
-    await saveWindow(DateTime(2026, 1, 15), earlier: true);
-    // Future rows outnumber the query limit. The limit must apply only after
-    // excluding the target day and later dates.
-    for (var day = 16; day <= 76; day++) {
-      await saveWindow(DateTime(2026, 1, day), earlier: true);
-    }
-
-    final db = await LocalDb.instance;
-    final batch = db.batch();
-    final start = at(-2);
-    for (var ts = start; ts < at(11, 30); ts++) {
-      final asleep = (ts >= at(0, 30) && ts < at(4, 30)) ||
-          (ts >= at(6, 30) && ts < at(10, 30));
-      final phase = math.sin((ts - start) * 0.5);
-      batch.insert('decoded_onehz', {
-        'device_id': LocalDb.kPrimaryDeviceId,
-        'rec_ts': ts,
-        'ts_ms': ts * 1000,
-        'counter': ts - start,
-        'hr': (asleep ? 54 : 86) + (ts % 3),
-        'ax': asleep ? 0.02 : 0.3 * phase,
-        'ay': asleep ? 0.02 : 0.3,
-        'az': asleep ? 1.0 : 0.9 * (1 - 0.2 * phase),
-        'device_family': 'gen4',
-      });
-    }
-    await batch.commit(noResult: true);
-
-    final engine = DerivationEngine();
-    expect(await engine.runDays(const Profile(), {targetDay}, force: true), 1);
-    final automatic = await LocalDb.dayResult(targetDay);
-    expect(automatic?['algo_version'], kAlgoVersion);
-    final window = decodeSavedSleepWindow(automatic?['window_json']);
-    expect(window?.onsetMs, closeTo(at(6, 30) * 1000, 5 * 60 * 1000));
-    expect(window?.offsetMs, closeTo(at(10, 30) * 1000, 5 * 60 * 1000));
-
-    await LocalDb.putSleepOverride(
-      dayId: targetDay,
-      onsetTs: at(1),
-      offsetTs: at(4),
-      source: 'manual',
-    );
-    expect(await engine.runDays(const Profile(), {targetDay}, force: true), 1);
-    final corrected = await LocalDb.dayResult(targetDay);
-    expect(decodeSavedSleepWindow(corrected?['window_json']), (
-      onsetMs: at(1) * 1000,
-      offsetMs: at(4) * 1000,
-    ));
-    expect((await LocalDb.getSleepOverride(targetDay))?['source'], 'manual');
-    expect((await LocalDb.dayResult('2026-01-01'))?['window_json'],
-        earlierWindow);
-  });
-
-  test('historical sleep restlessness separates observed stretches at an outage',
-      () async {
-    const dayLabel = '2026-04-15';
-    final start = DateTime(2026, 4, 15, 1).millisecondsSinceEpoch ~/ 1000;
-    final middle = start + 3600 + 59;
-    final last = start + 2 * 3600 + 59;
-    final end = last + 30 * 60;
-    final db = await LocalDb.instance;
-    final batch = db.batch();
-    void addStillRun(int from, int to, {required bool turned}) {
-      for (var ts = from; ts < to; ts++) {
-        batch.insert('decoded_onehz', {
-          'device_id': LocalDb.kPrimaryDeviceId,
-          'rec_ts': ts,
-          'ts_ms': ts * 1000,
-          'counter': ts - start,
-          'hr': 55,
-          'ax': turned ? 1.0 : 0.0,
-          'ay': 0.0,
-          'az': turned ? 0.0 : 1.0,
-          'device_family': 'gen4',
-        });
-      }
-    }
-
-    addStillRun(start, start + 30 * 60, turned: false);
-    addStillRun(middle, middle + 30 * 60, turned: false);
-    addStillRun(last, end, turned: true);
-    await batch.commit(noResult: true);
-    await LocalDb.putSleepOverride(
-      dayId: dayLabel,
-      onsetTs: start,
-      offsetTs: end,
-      source: 'manual',
-    );
-
-    final done = await DerivationEngine().runDays(
-      const Profile(),
-      {dayLabel},
-      force: true,
-    );
-    expect(done, 1);
-    final row = (await LocalDb.dayResult(dayLabel))!;
-    final payload = jsonDecode(row['payload_json'] as String) as Map;
-    expect(payload['restlessness'], {
-      'restless_min': 0,
-      'movement_bouts': 0,
-      'longest_still_min': 30,
     });
   });
 

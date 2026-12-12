@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/ble/ble_state.dart' show bandStatusFor;
 import 'package:openstrap_edge/data/day_label.dart' show dayLabelOf;
 import 'package:openstrap_edge/state/app_state.dart';
@@ -16,7 +15,6 @@ import 'package:openstrap_edge/ui2/koop_page.dart';
 import 'package:openstrap_edge/ui2/streak.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart'
     show WhoopBandBadge;
-import 'package:openstrap_edge/ui2/profile/customize.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
 import 'package:openstrap_edge/ui2/profile/devices.dart';
 import 'package:openstrap_edge/ui2/profile/settings.dart';
@@ -319,75 +317,6 @@ void main() {
     );
     await t.tap(find.text('WHOOP mode'));
     expect(calls, 1);
-    expect(t.takeException(), isNull);
-  });
-
-  testWidgets('iPhone Settings can change theme colors with WHOOP mode on', (
-    t,
-  ) async {
-    phone(t, 320);
-    SharedPreferences.setMockInitialValues({'ui.skin': Skin.midnight.name});
-    final oldLayout = Look.whoopLayout;
-    addTearDown(() => Look.whoopLayout = oldLayout);
-    final theme = await ThemeController.bootstrap();
-    final app = AppState.forTesting();
-    final units = UnitsController.seed(UnitSystem.metric);
-    addTearDown(theme.dispose);
-    addTearDown(app.dispose);
-    addTearDown(units.dispose);
-    await t.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider.value(value: theme),
-          ChangeNotifierProvider.value(value: app),
-          ChangeNotifierProvider.value(value: units),
-        ],
-        child: Consumer<ThemeController>(
-          builder: (_, controller, _) => MaterialApp(
-            theme: controller.darkTheme.copyWith(platform: TargetPlatform.iOS),
-            builder: (c, child) => MediaQuery(
-              data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(2)),
-              child: child!,
-            ),
-            home: const MoreSettings(),
-          ),
-        ),
-      ),
-    );
-    await t.pumpAndSettle();
-
-    final mode = find.text('WHOOP mode');
-    final themeColors = find.widgetWithText(SetRow, 'Theme colors');
-    expect(find.text('Midnight'), findsOneWidget);
-    await t.ensureVisible(mode);
-    await t.tap(mode);
-    await t.pumpAndSettle();
-    expect(theme.whoopLook, isTrue);
-    expect(find.text('Midnight'), findsOneWidget);
-
-    await Scrollable.ensureVisible(t.element(themeColors), alignment: .35);
-    await t.pumpAndSettle();
-    await t.tap(themeColors);
-    await t.pumpAndSettle();
-    expect(find.byType(CustomizeScreen), findsOneWidget);
-    final ocean = find.text('Deep blue');
-    await t.scrollUntilVisible(ocean, 140,
-        scrollable: find.byType(Scrollable).first);
-    await Scrollable.ensureVisible(t.element(ocean), alignment: .45);
-    await t.pumpAndSettle();
-    await t.tap(ocean);
-    await t.pumpAndSettle();
-    expect(theme.skin, Skin.ocean);
-    expect(theme.whoopLook, isTrue);
-
-    await t.tap(find.bySemanticsLabel('Back'));
-    await t.pumpAndSettle();
-    expect(find.text('Deep blue'), findsOneWidget);
-    expect(
-      t.widget<SetRow>(find.ancestor(of: mode, matching: find.byType(SetRow)))
-          .toggleValue,
-      isTrue,
-    );
     expect(t.takeException(), isNull);
   });
 

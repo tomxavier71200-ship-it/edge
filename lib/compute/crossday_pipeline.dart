@@ -1062,53 +1062,21 @@ ana.Metric<ana.SriResult> _crossDaySri(List<Map<String, dynamic>> days) {
   const epochsPerDay = 1440; // 1-minute epochs over 24 h
   final sleepWake = <bool>[];
   final valid = <bool>[];
-  final dayIndices = <int>[];
-  var discontinuities = 0;
   var nights = 0;
 
-  // Use the elapsed interval before projecting it onto the local clock grid.
-  // Equal clock endpoints can span a full day. At a timezone transition, a
-  // repeated minute occupies one bin and a skipped minute occupies none.
+  // Mark [start, end) (epoch seconds) on a clock-minute grid, wrapping past
+  // local midnight rather than dropping the segment.
   void mark(List<bool> grid, double start, double end) {
-    if (!start.isFinite || !end.isFinite || end <= start) return;
-    final firstMinute = (start / 60).floor();
-    final endMinute = (end / 60).ceil();
-    DateTime localAt(int minute) =>
-        DateTime.fromMillisecondsSinceEpoch(minute * 60000);
-    final first = localAt(firstMinute);
-    final last = localAt(endMinute - 1);
-    if (first.timeZoneOffset == last.timeZoneOffset) {
-      final startMin = first.hour * 60 + first.minute;
-      final span = math.min(endMinute - firstMinute, epochsPerDay);
-      for (var k = 0; k < span; k++) {
-        grid[(startMin + k) % epochsPerDay] = true;
-      }
-      return;
-    }
-    for (var minute = firstMinute; minute < endMinute; minute++) {
-      final local = localAt(minute);
-      grid[local.hour * 60 + local.minute] = true;
+    final startMin = _localTodMin(start.round()).floor();
+    final endMinRaw = _localTodMin(end.round()).ceil();
+    final endMin = endMinRaw < startMin ? endMinRaw + epochsPerDay : endMinRaw;
+    final span = math.min(endMin - startMin, epochsPerDay);
+    for (var k = 0; k < span; k++) {
+      grid[(startMin + k) % epochsPerDay] = true;
     }
   }
 
-  for (var i = 0; i < days.length; i++) {
-    final d = days[i];
-    if (i > 0) {
-      final previous = days[i - 1]['date'] as String?;
-      final current = d['date'] as String?;
-      if (previous == null ||
-          current == null ||
-          !_isNextDay(previous, current)) {
-        // The analytics compares neighboring grids. One invalid grid blocks
-        // both sides of any date gap without inventing comparisons or sleep.
-        final unobserved = List<bool>.filled(epochsPerDay, false);
-        sleepWake.addAll(unobserved);
-        valid.addAll(unobserved);
-        dayIndices.add(-1);
-        discontinuities++;
-      }
-    }
-    dayIndices.add(i);
+  for (final d in days) {
     // Fresh blank day grid (all wake, all invalid until covered).
     final asleep = List<bool>.filled(epochsPerDay, false);
     final cov = List<bool>.filled(epochsPerDay, false);
@@ -1173,18 +1141,6 @@ ana.Metric<ana.SriResult> _crossDaySri(List<Map<String, dynamic>> days) {
 
   // SLP-08 needs four hours of clock-aligned overlap to report a pair. This
   // also works for older records with hypnograms but no daytime wear ledger.
-  final metric = ana.phillipsSri(sleepWake, epochsPerDay,
+  return ana.phillipsSri(sleepWake, epochsPerDay,
       valid: valid, minPairCases: 240);
-  final result = metric.value;
-  if (result == null || discontinuities == 0) return metric;
-  return ana.Metric(
-    value: ana.SriResult(result.sri, days.length, result.cases, [
-      for (final pair in result.pairs)
-        ana.SriPair(dayIndices[pair.dayIndex], pair.agreement, pair.cases),
-    ]),
-    confidence: ((days.length - 1 - discontinuities) / 7.0).clamp(0.3, 0.95),
-    tier: metric.tier,
-    inputs_used: metric.inputs_used,
-    note: metric.note,
-  );
 }

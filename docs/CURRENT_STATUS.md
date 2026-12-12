@@ -1,57 +1,6 @@
 # Koop development status
 
-Updated 2026-12-06. Read this with `AGENTS.md`, then only the files relevant to the task.
-
-## WHOOP layout across theme colors
-
-Settings → App style has independent controls for WHOOP mode and Theme
-colors. The mode works across all seven palettes and keeps the selected
-accent, ring style, spacing, and text size. On upgrade, the previously
-visible layout and palette are preserved. Cards and charts use the selected
-palette and repaint when its colors change.
-
-198 focused tests passed with 32 unavailable golden fixtures skipped.
-They covered the Settings flow at 320 points with large text, palette changes
-with the Health tab open, restart persistence, and legacy preferences.
-
-## Sleep, Strain, and Recovery calculation corrections
-
-Algorithm 135 includes recorded waking minutes in Sleep Regularity, respects
-clock changes, and compares consecutive dates. Nocturnal movement and
-stillness break across missing recordings. Cycle strain uses exact recorded
-minutes on both dates. Today's wake estimate supplies the same strain and
-coverage to Home and Strain detail while the same-day result is pending.
-
-Recovery requires the current night's measured HRV for its clinical HRV
-reading. A verified sleep correction can recompute or clear today's pinned
-score. Today's pin cannot replace an absent result or a historical trend value.
-
-Six regressions reproduced on algorithm 134 and passed on 135. Three retained
-nights passed a replay against a disposable copy. The replay produced three
-Strain scores with a fixture profile and one full Recovery score, checked the
-stored and displayed values, and preserved sleep and workout edits. One other
-night's onset differed from the saved export on the original code. Its actual
-onset is unverified. The WHOOP export and retained recordings cover different
-dates. Same-night accuracy and iPhone behavior still need reference validation.
-
-The full Flutter suite passed 4,724 tests with 681 skips. Dart analysis and
-all 25 dashboard, Cloud, and dependency checks passed.
-
-## Sleep corrections and Home date reliability
-
-Algorithm 134 uses earlier saved sleep windows for usual sleep timing. It
-handles both stored window formats and excludes the night being recalculated
-and later nights. The algorithm upgrade can revisit days with retained inputs.
-
-Sleep corrections wait for active analysis and recalculate the edited date.
-Clearing an override can restage a finalized day. Sleep Detail verifies the
-saved source and times before reporting whether the edit applied. Home keeps
-the selected date visible while it loads and offers a retry after a read error.
-
-160 focused tests and scoped Dart analysis passed. The opt-in replay passed
-separately on two retained nights using a disposable copy. It checked agreement
-across saved results, Home, and Sleep Detail, plus manual workout edit retention.
-Reference accuracy and iPhone behavior after this update remain unverified.
+Updated 2026-12-03. Read this with `AGENTS.md`, then only the files relevant to the task.
 
 ## Restored build 92 Sleep and Strain layouts
 

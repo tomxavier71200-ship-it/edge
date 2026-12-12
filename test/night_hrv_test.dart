@@ -1,8 +1,6 @@
 // WHOOP-formulated nightly HRV: overlapping 5-min windows, wake removed, deep
 // sleep and later night weighted up, abstaining on too little staged sleep.
 
-import 'dart:math' as math;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/night_hrv.dart';
 import 'package:openstrap_edge/compute/onehz_pipeline.dart';
@@ -25,12 +23,7 @@ const int _t0 = 1786700000;
 }
 
 void main() {
-  Map<String, dynamic> deriveNight(
-    int sleepSec,
-    int wakeSec, {
-    bool hasRr = true,
-    List<double> lnRmssdHistory = const [],
-  }) {
+  Map<String, dynamic> deriveNight(int sleepSec, int wakeSec) {
     final n = sleepSec + wakeSec;
     final b = _beats([(sleepSec, 40), (wakeSec, 120)]);
     return deriveDayBundle(DayBundleInput(
@@ -39,15 +32,14 @@ void main() {
       dayHr: const [],
       sleepTsSec: List.generate(n, (i) => _t0 + i),
       sleepHr: List.generate(n, (i) => i < sleepSec ? 62 : 51),
-      sleepRrTsMs: hasRr ? b.ts : const [],
-      sleepRrMs: hasRr ? b.rr : const [],
+      sleepRrTsMs: b.ts,
+      sleepRrMs: b.rr,
       sleepSkinTemp: const [],
       sleepJson: {'tst_sec': sleepSec, 'in_bed_sec': n},
       hypnoStages: List.generate(n, (i) => i < sleepSec ? 'light' : 'wake'),
       sleepOnsetSec: _t0,
       sleepOffsetSec: _t0 + n,
       profile: const {},
-      lnRmssdHistory: lnRmssdHistory,
     ).toJson());
   }
 
@@ -61,36 +53,6 @@ void main() {
   test('nocturnal RHR cannot take its lowest window from awake time', () {
     final result = deriveNight(40 * 60, 35 * 60);
     expect(result['scalars']['rhr_nocturnal'], closeTo(62, 0.01));
-  });
-
-  test('clinical lnRMSSD uses a measured current night or stays absent', () {
-    final history = [for (final ms in [50, 60, 55, 75]) math.log(ms)];
-    final measured = deriveNight(40 * 60, 35 * 60, lnRmssdHistory: history);
-    final scored = measured['clinical']['readiness_lnrmssd']['value'] as Map;
-    expect(scored['ln_rmssd_today'], closeTo(math.log(40), .03));
-    expect(scored['rolling7_mean'],
-        closeTo(history.reduce((a, b) => a + b) / history.length, 1e-6));
-
-    final missing = deriveNight(
-      40 * 60,
-      35 * 60,
-      hasRr: false,
-      lnRmssdHistory: history,
-    );
-    final scalars = missing['scalars'] as Map;
-    expect(scalars['rhr'], closeTo(62, .01));
-    for (final key in [
-      'rmssd',
-      'ln_rmssd',
-      'readiness',
-      'readiness_early',
-      'readiness_rough',
-    ]) {
-      expect(scalars[key], isNull, reason: key);
-    }
-    final clinical = missing['clinical']['readiness_lnrmssd'] as Map;
-    expect(clinical['value'], '—');
-    expect(clinical['note'], 'need_input:name=overnight_hrv');
   });
 
   test('explicit unobserved and unknown stage labels never count as sleep', () {

@@ -7156,22 +7156,18 @@ class BleEngine {
   /// window backfilled from flash. Stays in `listening` — no mode change.
   Future<bool> requestHistorySync() async {
     _historyRequests++;
-    // Diagnostics must never sit in front of the radio command. A derive pass
-    // or an interrupted SQLite transaction can briefly hold the ledger; the
-    // old awaited write then left the band visibly connected while no history
-    // request was sent. Keep the snapshot, but let the BLE path run now.
-    unawaited(_bestEffortLedgerWrite(() => LocalDb.upsertSyncLedgerEntry(
-          status: 'requested',
-          metaPatch: {
-            'request_reason': 'manual',
-            'request_refresh_range': true,
-            'request_sent_at': DateTime.now().millisecondsSinceEpoch,
-            'history_requests': _historyRequests,
-            'history_completions': _historyCompletions,
-            'strap_history_oldest_ts': _strapHistoryOldestTs,
-            'strap_history_newest_ts': _strapHistoryNewestTs,
-          },
-        )));
+    await LocalDb.upsertSyncLedgerEntry(
+      status: 'requested',
+      metaPatch: {
+        'request_reason': 'manual',
+        'request_refresh_range': true,
+        'request_sent_at': DateTime.now().millisecondsSinceEpoch,
+        'history_requests': _historyRequests,
+        'history_completions': _historyCompletions,
+        'strap_history_oldest_ts': _strapHistoryOldestTs,
+        'strap_history_newest_ts': _strapHistoryNewestTs,
+      },
+    );
     return _triggerBackfill(BackfillTrigger.manual);
   }
 

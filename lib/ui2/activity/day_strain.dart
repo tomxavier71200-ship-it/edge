@@ -136,15 +136,19 @@ class DayStrainData {
     }
     day ??= DateTime.tryParse(asked);
 
-    // Interim strain carries its own coverage. Read older saved results'
-    // coverage through the usual wear path, including when there is no curve.
+    // Wear for THE DAY THE CURVE CAME FROM, not the day we asked for — both
+    // reads fall back the same way, so asking for the resolved label is what
+    // keeps the coverage figure and the trace describing one day.
+    //
+    // Read even when there is NO curve, which it did not used to be. Whether
+    // the band saw the day is what decides if "wear the band through the day"
+    // is an instruction or an insult, and a day with no strain is exactly the
+    // day that question gets asked on.
     Map<String, dynamic> wear = const {};
-    if (s['wear'] case final Map interimWear) {
-      wear = interimWear.cast<String, dynamic>();
-    } else {
-      try {
-        wear = await repo.getDayWear(day == null ? asked : dayLabelOf(day));
-      } catch (_) {}
+    try {
+      wear = await repo.getDayWear(day == null ? asked : dayLabelOf(day));
+    } catch (_) {
+      wear = const {};
     }
 
     final z = s['zones'];
