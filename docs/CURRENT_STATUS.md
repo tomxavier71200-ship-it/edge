@@ -691,3 +691,7 @@ the next blocker: Xcode validated signing for the Watch companion even though
 the sideload workflow deleted that companion afterward. The sideload and
 simulator workflows now remove the Watch target before building. The next
 GitHub run must still prove the IPA build and SideStore publish.
+
+## WHOOP layout across theme colors (visual-only follow-up)
+
+WHOOP mode is independent of the selected theme palette. It can keep the WHOOP layout while the user changes among the existing palettes and accents. This change only affects presentation and saved appearance preferences; calculations, sleep/workout detection, sync logic, and stored health data remain at the Build 94 baseline.

@@ -758,6 +758,7 @@ extension SleepStageX on SleepStage {
 /// [stages] is one entry per epoch, in order. It comes from the stager; this
 /// painter has no opinion about what a night looks like.
 class Hypnogram extends CustomPainter {
+  final Skin _skin = P.skin;
   final List<SleepStage> stages;
   final double t;
 
@@ -867,11 +868,12 @@ class Hypnogram extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant Hypnogram o) =>
-      o.t != t || o.stages != stages || o.p.dark != p.dark;
+      o.t != t || o.stages != stages || o.p.dark != p.dark || o._skin != _skin;
 }
 
 /// Time-in-zone as one stacked bar. [z] is five fractions summing to ≤ 1.
 class ZoneBar extends CustomPainter {
+  final Skin _skin = P.skin;
   final List<double> z;
   final P p;
 
@@ -921,7 +923,8 @@ class ZoneBar extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant ZoneBar o) => o.z != z || o.p.dark != p.dark;
+  bool shouldRepaint(covariant ZoneBar o) =>
+      o.z != z || o.p.dark != p.dark || o._skin != _skin;
 }
 
 /// Actogram — hour of day (rows) × date (columns). The circadian view.
